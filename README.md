@@ -128,7 +128,7 @@ A propriedade `API_TOKEN` é opcional e protege apenas a **API HTTP direta** (`d
 curl -L "SUA_URL/exec?action=health"
 ```
 
-Retorna versão, nome/URL da planilha e se falta configuração. Sem `action`, a URL entrega o frontend.
+Retorna versão, nome/URL da planilha, se o Drive está autorizado (`driveAccess`) e se falta configuração. Sem `action`, a URL entrega o frontend.
 
 ### Desenvolvimento local contra o Apps Script (opcional)
 
@@ -161,7 +161,7 @@ Status de item: `pendente`, `aprovado` ou `reprovado`.
 
 - Ao criar um checklist, os itens são **copiados** do template. Editar ou excluir o template depois **não altera** checklists existentes.
 - Planilhas já existentes recebem automaticamente as colunas novas (`aflCode`, `oc`, `siteId`) na primeira requisição; os registros antigos ficam com esses campos vazios.
-- Anexos são armazenados no Google Drive, na pasta **AFL Docs Checklist - Anexos**, com uma subpasta por checklist. A planilha guarda apenas os metadados.
+- Anexos são armazenados no Google Drive, na pasta **AFL Docs Checklist - Anexos**, com uma subpasta por checklist nomeada como **AFL Code - OC - Site ID - Nome do template**. A planilha guarda apenas os metadados.
 - Cada arquivo pode ter no máximo **20 MB**. Fotos usam a miniatura do Drive, vídeos usam o player de pré-visualização do Drive e os demais arquivos abrem pelo link.
 - Os anexos são compartilhados por link com o domínio (quando disponível) ou como “qualquer pessoa com o link” em contas pessoais. Ajuste isso conforme a política de segurança da sua organização.
 - Excluir um checklist ou template remove os registros operacionais, mas **preserva o histórico**.
@@ -243,7 +243,7 @@ O autor é o nome configurado no ícone de usuário no cabeçalho. Ele fica salv
 | --- | --- |
 | Página em branco ou mensagem “frontend ainda não foi publicado” | Rode `npm run build:gas`, depois `clasp push` e crie nova versão. |
 | “Nenhuma planilha vinculada” | Versão antiga do backend. Rode `clasp push` e crie nova versão da implantação. |
-| “Você não tem permissão para chamar DriveApp…” | O escopo Drive ainda não foi autorizado. Rode `authorizeDrive()` ou `setup()` no editor, aceite a permissão do Google Drive e publique uma nova versão. Confirme também que a implantação executa como **eu (deployer)**. |
+| “Você não tem permissão para chamar DriveApp…” | O escopo Drive ainda não foi autorizado. Rode `authorizeDrive()` ou `setup()` no editor, aceite a permissão do Google Drive e publique uma nova versão. Confirme também que a implantação executa como **eu (deployer)**. Use `?action=health` e verifique `"driveAccess": true`. |
 | Planilha não foi criada | Execute `setup()` no editor e autorize o escopo `spreadsheets`. Se houver um `SPREADSHEET_ID` inválido, remova a propriedade e rode `setup()` novamente. |
 | “google.script.run não está disponível” | A página foi aberta fora do Apps Script; use a URL `/exec` ou o modo demonstração local. |
 | Erro de autorização | Execute `setup()` no editor e aceite os escopos. |

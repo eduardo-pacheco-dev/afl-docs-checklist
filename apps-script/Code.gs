@@ -9,7 +9,7 @@
  * Depois crie uma nova versão da implantação do Web App.
  */
 
-var VERSION = '1.4.1';
+var VERSION = '1.4.3';
 
 var SHEETS = {
   templates: 'Templates',
@@ -87,6 +87,8 @@ function doGet(e) {
     var spreadsheetName = null;
     var spreadsheetUrl = null;
     var setupError = null;
+    var driveAccess = false;
+    var driveError = null;
     try {
       ensureSetup();
       var spreadsheet = getSpreadsheet();
@@ -95,12 +97,20 @@ function doGet(e) {
     } catch (error) {
       setupError = errorMessage(error);
     }
+    try {
+      DriveApp.getRootFolder();
+      driveAccess = true;
+    } catch (error) {
+      driveError = errorMessage(error);
+    }
     var health = {
       status: spreadsheetName ? 'ok' : 'needs_setup',
       version: VERSION,
       tokenRequired: Boolean(getApiToken()),
       spreadsheet: spreadsheetName,
       spreadsheetUrl: spreadsheetUrl,
+      driveAccess: driveAccess,
+      driveError: driveError,
       setupError: setupError,
     };
     return jsonOut({ ok: true, data: health });
@@ -1220,10 +1230,18 @@ function getAttachmentsRootFolder() {
 
 function getChecklistAttachmentFolder(checklist) {
   var root = getAttachmentsRootFolder();
-  var parts = [];
-  if (checklist.aflCode) parts.push(checklist.aflCode);
-  if (checklist.title) parts.push(checklist.title);
-  if (checklist.id) parts.push(checklist.id.slice(0, 8));
+  var parts = [checklist.aflCode, checklist.oc, checklist.siteId, checklist.templateName]
+    .map(function (value) {
+      return toText(value);
+    })
+    .filter(function (value) {
+      return value !== '';
+    });
+
+  if (parts.length === 0) {
+    parts.push(toText(checklist.title) || toText(checklist.id) || 'Checklist');
+  }
+
   var folderName = sanitizeFileName(parts.join(' - ')).slice(0, 120) || 'Checklist';
 
   var folders = root.getFoldersByName(folderName);
