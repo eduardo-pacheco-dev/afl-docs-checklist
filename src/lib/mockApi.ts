@@ -1,0 +1,603 @@
+import type {
+  Checklist,
+  ChecklistApi,
+  ChecklistInput,
+  ChecklistUpdateInput,
+  HistoryEntry,
+  ReviewInput,
+  Template,
+  TemplateInput,
+  TemplateItem,
+} from '../types';
+
+const STORAGE_KEY = 'afl-docs-checklist:demo:v2';
+const DEFAULT_ACTOR = 'Equipe QA';
+
+interface DemoData {
+  templates: Template[];
+  checklists: Checklist[];
+  history: HistoryEntry[];
+}
+
+function uid(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID();
+  }
+  return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function daysAgo(days: number, hour = 9): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  date.setHours(hour, 30, 0, 0);
+  return date.toISOString();
+}
+
+function seedData(): DemoData {
+  const docsItems: TemplateItem[] = [
+    {
+      id: 'ti-docs-sumario',
+      section: 'Conteúdo',
+      title: 'Sumário e links internos revisados',
+      description: 'Todos os links do sumário apontam para as páginas corretas e não há âncoras quebradas.',
+      required: true,
+      order: 0,
+    },
+    {
+      id: 'ti-docs-exemplos',
+      section: 'Conteúdo',
+      title: 'Exemplos de código testados',
+      description: 'Os snippets foram executados na versão atual e os resultados exibidos conferem.',
+      required: true,
+      order: 1,
+    },
+    {
+      id: 'ti-docs-changelog',
+      section: 'Conteúdo',
+      title: 'Changelog atualizado',
+      description: 'A página de changelog contém as mudanças desta versão, com links para os PRs.',
+      required: false,
+      order: 2,
+    },
+    {
+      id: 'ti-docs-revisao',
+      section: 'Revisão',
+      title: 'Revisão técnica concluída',
+      description: 'Outra pessoa do time revisou os detalhes técnicos e aprovou o conteúdo.',
+      required: true,
+      order: 3,
+    },
+    {
+      id: 'ti-docs-ortografia',
+      section: 'Revisão',
+      title: 'Ortografia e gramática revisadas',
+      description: 'Texto revisado com apoio de corretor e sem erros de digitação conhecidos.',
+      required: false,
+      order: 4,
+    },
+    {
+      id: 'ti-docs-build',
+      section: 'Publicação',
+      title: 'Build da documentação sem erros',
+      description: 'O pipeline de build concluiu com sucesso e sem warnings bloqueantes.',
+      required: true,
+      order: 5,
+    },
+    {
+      id: 'ti-docs-publicado',
+      section: 'Publicação',
+      title: 'Página publicada e acessível',
+      description: 'A página responde em produção e o menu de navegação aponta para ela.',
+      required: true,
+      order: 6,
+    },
+    {
+      id: 'ti-docs-divulgacao',
+      section: 'Publicação',
+      title: 'Link compartilhado nos canais internos',
+      description: 'Divulgação feita no canal de produto e no canal de engenharia.',
+      required: false,
+      order: 7,
+    },
+  ];
+
+  const releaseItems: TemplateItem[] = [
+    {
+      id: 'ti-rel-regressao',
+      section: 'Qualidade',
+      title: 'Testes de regressão executados',
+      description: 'Suíte de regressão executada no ambiente de homologação com resultado verde.',
+      required: true,
+      order: 0,
+    },
+    {
+      id: 'ti-rel-aceite',
+      section: 'Qualidade',
+      title: 'Critérios de aceite validados',
+      description: 'Cada história do release teve os critérios de aceite conferidos pelo responsável.',
+      required: true,
+      order: 1,
+    },
+    {
+      id: 'ti-rel-defeitos',
+      section: 'Qualidade',
+      title: 'Defeitos críticos zerados',
+      description: 'Não há bugs de severidade crítica ou alta abertos para esta versão.',
+      required: true,
+      order: 2,
+    },
+    {
+      id: 'ti-rel-dependencias',
+      section: 'Segurança',
+      title: 'Dependências sem vulnerabilidades críticas',
+      description: 'Relatório de análise de dependências revisado; nenhuma vulnerabilidade crítica pendente.',
+      required: true,
+      order: 3,
+    },
+    {
+      id: 'ti-rel-permissoes',
+      section: 'Segurança',
+      title: 'Permissões e acessos revisados',
+      description: 'Novos endpoints e recursos possuem as permissões corretas e seguem o menor privilégio.',
+      required: false,
+      order: 4,
+    },
+    {
+      id: 'ti-rel-backup',
+      section: 'Deploy',
+      title: 'Backup realizado',
+      description: 'Backup do banco e dos artefatos concluído antes da janela de deploy.',
+      required: true,
+      order: 5,
+    },
+    {
+      id: 'ti-rel-rollback',
+      section: 'Deploy',
+      title: 'Plano de rollback definido',
+      description: 'Responsável, comandos e critérios de acionamento do rollback documentados.',
+      required: true,
+      order: 6,
+    },
+    {
+      id: 'ti-rel-monitoramento',
+      section: 'Deploy',
+      title: 'Monitoramento ativo após deploy',
+      description: 'Dashboards e alertas acompanhados por 30 minutos após a publicação.',
+      required: true,
+      order: 7,
+    },
+  ];
+
+  const templates: Template[] = [
+    {
+      id: 'tpl-documentacao',
+      name: 'Publicação de documentação',
+      description: 'Valida conteúdo, revisão e publicação de uma página ou seção de documentação.',
+      category: 'Documentação',
+      createdAt: daysAgo(21),
+      updatedAt: daysAgo(3, 16),
+      items: docsItems,
+    },
+    {
+      id: 'tpl-release',
+      name: 'Homologação de release',
+      description: 'Checklist de qualidade, segurança e deploy para liberar uma nova versão.',
+      category: 'Qualidade',
+      createdAt: daysAgo(15),
+      updatedAt: daysAgo(1, 11),
+      items: releaseItems,
+    },
+  ];
+
+  const checklistItems = releaseItems.map((item) => ({ ...item, status: 'pendente' as const, reason: '', reviewedBy: '', reviewedAt: '' }));
+
+  const sampleChecklist: Checklist = {
+    id: 'chk-release-demo',
+    templateId: 'tpl-release',
+    templateName: 'Homologação de release',
+    title: 'Release 2026.12 — Homologação',
+    assignee: 'Marina Costa',
+    notes: 'Janela de deploy prevista para sexta-feira, 18h. Validar com o time de plantão.',
+    status: 'em_andamento',
+    createdAt: daysAgo(2, 10),
+    updatedAt: daysAgo(0, 9),
+    completedAt: '',
+    items: checklistItems.map((item, index) => {
+      if (index === 0 || index === 1 || index === 5) {
+        return {
+          ...item,
+          id: `ci-${index}`,
+          templateItemId: item.id,
+          status: 'aprovado',
+          reviewedBy: 'Marina Costa',
+          reviewedAt: daysAgo(1, 14),
+        };
+      }
+      if (index === 2) {
+        return {
+          ...item,
+          id: `ci-${index}`,
+          templateItemId: item.id,
+          status: 'reprovado',
+          reason: 'Ainda existe um defeito de severidade alta aberto (BUG-1842) aguardando correção.',
+          reviewedBy: 'Marina Costa',
+          reviewedAt: daysAgo(0, 9),
+        };
+      }
+      return { ...item, id: `ci-${index}`, templateItemId: item.id };
+    }),
+  };
+
+  const history: HistoryEntry[] = [
+    {
+      id: uid(),
+      timestamp: sampleChecklist.createdAt,
+      actor: 'Marina Costa',
+      action: 'checklist.created',
+      entityType: 'checklist',
+      entityId: sampleChecklist.id,
+      entityName: sampleChecklist.title,
+      details: { templateName: sampleChecklist.templateName, itemCount: releaseItems.length },
+    },
+    {
+      id: uid(),
+      timestamp: daysAgo(1, 14),
+      actor: 'Marina Costa',
+      action: 'checklist.item_reviewed',
+      entityType: 'checklist',
+      entityId: sampleChecklist.id,
+      entityName: sampleChecklist.title,
+      details: {
+        itemTitle: releaseItems[0].title,
+        section: releaseItems[0].section,
+        status: 'aprovado',
+      },
+    },
+    {
+      id: uid(),
+      timestamp: daysAgo(0, 9),
+      actor: 'Marina Costa',
+      action: 'checklist.item_reviewed',
+      entityType: 'checklist',
+      entityId: sampleChecklist.id,
+      entityName: sampleChecklist.title,
+      details: {
+        itemTitle: releaseItems[2].title,
+        section: releaseItems[2].section,
+        status: 'reprovado',
+        reason: 'Ainda existe um defeito de severidade alta aberto (BUG-1842) aguardando correção.',
+      },
+    },
+  ];
+
+  return { templates, checklists: [sampleChecklist], history };
+}
+
+function load(): DemoData {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DemoData;
+      if (parsed && Array.isArray(parsed.templates)) return parsed;
+    }
+  } catch {
+    // A demo data inválida é substituída pelo seed abaixo.
+  }
+  const seed = seedData();
+  persist(seed);
+  return seed;
+}
+
+function persist(data: DemoData): void {
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function normalizeItems(items: TemplateInput['items']): TemplateItem[] {
+  return items
+    .map((item, index) => ({
+      id: item.id || uid(),
+      section: (item.section || 'Geral').trim() || 'Geral',
+      title: item.title.trim(),
+      description: (item.description || '').trim(),
+      required: Boolean(item.required),
+      order: index,
+    }))
+    .filter((item) => item.title.length > 0);
+}
+
+function history(
+  data: DemoData,
+  entry: Omit<HistoryEntry, 'id' | 'timestamp'> & { timestamp?: string },
+): void {
+  data.history.unshift({
+    id: uid(),
+    timestamp: entry.timestamp || new Date().toISOString(),
+    actor: entry.actor || DEFAULT_ACTOR,
+    action: entry.action,
+    entityType: entry.entityType,
+    entityId: entry.entityId,
+    entityName: entry.entityName,
+    details: entry.details,
+  });
+}
+
+const wait = (ms = 120) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+export const mockApi: ChecklistApi = {
+  demoMode: true,
+
+  async listTemplates() {
+    await wait();
+    const data = load();
+    return clone([...data.templates].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  },
+
+  async getTemplate(id) {
+    await wait();
+    const data = load();
+    const template = data.templates.find((item) => item.id === id);
+    return template ? clone(template) : null;
+  },
+
+  async saveTemplate(input: TemplateInput) {
+    await wait();
+    const data = load();
+    const now = new Date().toISOString();
+    const items = normalizeItems(input.items);
+    if (!input.name.trim()) throw new Error('Informe o nome do template.');
+    if (items.length === 0) throw new Error('Adicione pelo menos um item ao template.');
+
+    let template = input.id ? data.templates.find((item) => item.id === input.id) : undefined;
+    if (input.id && !template) throw new Error('Template não encontrado.');
+
+    if (template) {
+      template.name = input.name.trim();
+      template.description = (input.description || '').trim();
+      template.category = (input.category || '').trim();
+      template.updatedAt = now;
+      template.items = items;
+      history(data, {
+        actor: input.actor || DEFAULT_ACTOR,
+        action: 'template.updated',
+        entityType: 'template',
+        entityId: template.id,
+        entityName: template.name,
+        details: { itemCount: items.length },
+      });
+    } else {
+      template = {
+        id: uid(),
+        name: input.name.trim(),
+        description: (input.description || '').trim(),
+        category: (input.category || '').trim(),
+        createdAt: now,
+        updatedAt: now,
+        items,
+      };
+      data.templates.push(template);
+      history(data, {
+        actor: input.actor || DEFAULT_ACTOR,
+        action: 'template.created',
+        entityType: 'template',
+        entityId: template.id,
+        entityName: template.name,
+        details: { itemCount: items.length },
+      });
+    }
+
+    persist(data);
+    return clone(template);
+  },
+
+  async deleteTemplate(id, actor) {
+    await wait();
+    const data = load();
+    const template = data.templates.find((item) => item.id === id);
+    if (!template) throw new Error('Template não encontrado.');
+    data.templates = data.templates.filter((item) => item.id !== id);
+    history(data, {
+      actor: actor || DEFAULT_ACTOR,
+      action: 'template.deleted',
+      entityType: 'template',
+      entityId: template.id,
+      entityName: template.name,
+      details: { itemCount: template.items.length },
+    });
+    persist(data);
+  },
+
+  async listChecklists() {
+    await wait();
+    const data = load();
+    return clone([...data.checklists].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  },
+
+  async getChecklist(id) {
+    await wait();
+    const data = load();
+    const checklist = data.checklists.find((item) => item.id === id);
+    return checklist ? clone(checklist) : null;
+  },
+
+  async createChecklist(input: ChecklistInput) {
+    await wait();
+    const data = load();
+    const template = data.templates.find((item) => item.id === input.templateId);
+    if (!template) throw new Error('Template não encontrado.');
+    if (!input.title.trim()) throw new Error('Informe o título do checklist.');
+
+    const now = new Date().toISOString();
+    const checklist: Checklist = {
+      id: uid(),
+      templateId: template.id,
+      templateName: template.name,
+      title: input.title.trim(),
+      assignee: (input.assignee || '').trim(),
+      notes: (input.notes || '').trim(),
+      status: 'em_andamento',
+      createdAt: now,
+      updatedAt: now,
+      completedAt: '',
+      items: template.items.map((item) => ({
+        id: uid(),
+        templateItemId: item.id,
+        section: item.section,
+        title: item.title,
+        description: item.description,
+        required: item.required,
+        order: item.order,
+        status: 'pendente',
+        reason: '',
+        reviewedBy: '',
+        reviewedAt: '',
+      })),
+    };
+
+    data.checklists.push(checklist);
+    history(data, {
+      actor: input.actor || DEFAULT_ACTOR,
+      action: 'checklist.created',
+      entityType: 'checklist',
+      entityId: checklist.id,
+      entityName: checklist.title,
+      details: { templateName: checklist.templateName, itemCount: checklist.items.length },
+    });
+    persist(data);
+    return clone(checklist);
+  },
+
+  async updateChecklist(input: ChecklistUpdateInput) {
+    await wait();
+    const data = load();
+    const checklist = data.checklists.find((item) => item.id === input.id);
+    if (!checklist) throw new Error('Checklist não encontrado.');
+    if (!input.title.trim()) throw new Error('Informe o título do checklist.');
+
+    checklist.title = input.title.trim();
+    checklist.assignee = (input.assignee || '').trim();
+    checklist.notes = (input.notes || '').trim();
+    checklist.updatedAt = new Date().toISOString();
+
+    history(data, {
+      actor: input.actor || DEFAULT_ACTOR,
+      action: 'checklist.updated',
+      entityType: 'checklist',
+      entityId: checklist.id,
+      entityName: checklist.title,
+      details: { assignee: checklist.assignee },
+    });
+
+    persist(data);
+    return clone(checklist);
+  },
+
+  async reviewItem(input: ReviewInput) {
+    await wait();
+    const data = load();
+    const checklist = data.checklists.find((item) => item.id === input.checklistId);
+    if (!checklist) throw new Error('Checklist não encontrado.');
+    if (checklist.status === 'concluido') throw new Error('Reabra o checklist antes de avaliar itens.');
+    const item = checklist.items.find((entry) => entry.id === input.itemId);
+    if (!item) throw new Error('Item não encontrado.');
+    if (input.status === 'reprovado' && !(input.reason || '').trim()) {
+      throw new Error('Informe o motivo da reprovação.');
+    }
+
+    item.status = input.status;
+    item.reason = input.status === 'reprovado' ? (input.reason || '').trim() : '';
+    item.reviewedBy = (input.actor || DEFAULT_ACTOR).trim();
+    item.reviewedAt = new Date().toISOString();
+    checklist.updatedAt = item.reviewedAt;
+
+    history(data, {
+      actor: item.reviewedBy,
+      action: 'checklist.item_reviewed',
+      entityType: 'checklist',
+      entityId: checklist.id,
+      entityName: checklist.title,
+      details: {
+        itemTitle: item.title,
+        section: item.section,
+        status: item.status,
+        reason: item.reason,
+      },
+    });
+
+    persist(data);
+    return clone(checklist);
+  },
+
+  async completeChecklist(id, actor) {
+    await wait();
+    const data = load();
+    const checklist = data.checklists.find((item) => item.id === id);
+    if (!checklist) throw new Error('Checklist não encontrado.');
+    const pending = checklist.items.filter((item) => item.status === 'pendente');
+    if (pending.length > 0) throw new Error('Avalie todos os itens antes de concluir o checklist.');
+
+    const now = new Date().toISOString();
+    checklist.status = 'concluido';
+    checklist.completedAt = now;
+    checklist.updatedAt = now;
+    history(data, {
+      actor: actor || DEFAULT_ACTOR,
+      action: 'checklist.completed',
+      entityType: 'checklist',
+      entityId: checklist.id,
+      entityName: checklist.title,
+      details: {
+        approved: checklist.items.filter((item) => item.status === 'aprovado').length,
+        rejected: checklist.items.filter((item) => item.status === 'reprovado').length,
+      },
+    });
+    persist(data);
+    return clone(checklist);
+  },
+
+  async reopenChecklist(id, actor) {
+    await wait();
+    const data = load();
+    const checklist = data.checklists.find((item) => item.id === id);
+    if (!checklist) throw new Error('Checklist não encontrado.');
+    checklist.status = 'em_andamento';
+    checklist.completedAt = '';
+    checklist.updatedAt = new Date().toISOString();
+    history(data, {
+      actor: actor || DEFAULT_ACTOR,
+      action: 'checklist.reopened',
+      entityType: 'checklist',
+      entityId: checklist.id,
+      entityName: checklist.title,
+      details: {},
+    });
+    persist(data);
+    return clone(checklist);
+  },
+
+  async deleteChecklist(id, actor) {
+    await wait();
+    const data = load();
+    const checklist = data.checklists.find((item) => item.id === id);
+    if (!checklist) throw new Error('Checklist não encontrado.');
+    data.checklists = data.checklists.filter((item) => item.id !== id);
+    history(data, {
+      actor: actor || DEFAULT_ACTOR,
+      action: 'checklist.deleted',
+      entityType: 'checklist',
+      entityId: checklist.id,
+      entityName: checklist.title,
+      details: { templateName: checklist.templateName },
+    });
+    persist(data);
+  },
+
+  async listHistory(limit = 500) {
+    await wait();
+    const data = load();
+    return clone([...data.history].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, limit));
+  },
+};
