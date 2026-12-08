@@ -66,6 +66,7 @@ export interface Checklist {
   updatedAt: string;
   completedAt: string;
   items: ChecklistItem[];
+  attachments: Attachment[];
 }
 
 export interface HistoryEntry {
@@ -144,6 +145,71 @@ export interface DeleteAttachmentInput {
   actor?: string;
 }
 
+export interface ExportPart {
+  index: number;
+  size: number;
+  fileCount: number;
+  fileName: string;
+}
+
+export interface ChecklistExport {
+  fileName: string;
+  url: string;
+  downloadUrl: string;
+  size: number;
+  createdAt: string;
+  attachmentCount: number;
+  token: string;
+  pageUrl: string;
+  mode: 'zip' | 'parts';
+  parts: ExportPart[];
+}
+
+export interface ExportChecklistSummary {
+  title: string;
+  aflCode: string;
+  oc: string;
+  siteId: string;
+  templateName: string;
+  assignee: string;
+  createdAt: string;
+  completedAt: string;
+}
+
+export interface ExportItemSummary {
+  section: string;
+  title: string;
+  status: ReviewStatus;
+  required: boolean;
+  reason: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  attachmentCount: number;
+}
+
+export interface PublicExport {
+  token: string;
+  fileName: string;
+  url: string;
+  downloadUrl: string;
+  size: number;
+  createdAt: string;
+  attachmentCount: number;
+  itemCount: number;
+  checklist: ExportChecklistSummary;
+  items: ExportItemSummary[];
+  mode: 'zip' | 'parts';
+  parts: ExportPart[];
+}
+
+export interface ExportPartResult {
+  index: number;
+  fileName: string;
+  url: string;
+  downloadUrl: string;
+  size: number;
+}
+
 export interface ChecklistApi {
   readonly demoMode: boolean;
   listTemplates(): Promise<Template[]>;
@@ -157,6 +223,9 @@ export interface ChecklistApi {
   reviewItem(input: ReviewInput): Promise<Checklist>;
   uploadAttachment(input: UploadAttachmentInput): Promise<Checklist>;
   deleteAttachment(input: DeleteAttachmentInput): Promise<Checklist>;
+  exportChecklist(id: string, actor?: string): Promise<ChecklistExport>;
+  getExport(token: string): Promise<PublicExport | null>;
+  getExportPart(token: string, part: number): Promise<ExportPartResult>;
   completeChecklist(id: string, actor?: string): Promise<Checklist>;
   reopenChecklist(id: string, actor?: string): Promise<Checklist>;
   deleteChecklist(id: string, actor?: string): Promise<void>;

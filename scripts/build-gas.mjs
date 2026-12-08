@@ -51,7 +51,7 @@ css = css.replace(/@font-face\s*\{[^{}]*\}/gi, (block) =>
 css = css.replace(/,\s*url\(data:font\/woff;base64,[^)]+\)\s*format\((["'])woff\1\)/gi, '');
 
 if (/<\/style>/i.test(css)) throw new Error('O CSS contém uma tag </style> inesperada.');
-if (js.includes('import.meta') || /(^|[;}\s])export[\s{]/.test(js)) {
+if (js.includes('import.meta') || js.includes('export{') || /export\s+default\s/.test(js)) {
   throw new Error('O bundle usa recursos de módulo incompatíveis com a injeção clássica.');
 }
 

@@ -1,10 +1,13 @@
 import type {
   Checklist,
   ChecklistApi,
+  ChecklistExport,
   ChecklistInput,
   ChecklistUpdateInput,
   DeleteAttachmentInput,
+  ExportPartResult,
   HistoryEntry,
+  PublicExport,
   ReviewInput,
   Template,
   TemplateInput,
@@ -98,6 +101,18 @@ export const gasApi: ChecklistApi = {
 
   async deleteAttachment(input: DeleteAttachmentInput) {
     return call<Checklist>('deleteAttachment', { ...input });
+  },
+
+  async exportChecklist(id, actor) {
+    return call<ChecklistExport>('exportChecklist', { id, actor });
+  },
+
+  async getExport(token) {
+    return call<PublicExport | null>('getExport', { token });
+  },
+
+  async getExportPart(token, part) {
+    return call<ExportPartResult>('getExportPart', { token, part });
   },
 
   async completeChecklist(id, actor) {

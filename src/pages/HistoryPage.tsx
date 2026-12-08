@@ -66,6 +66,8 @@ function actionMeta(entry: HistoryEntry): { label: string; type: TagType } {
       return { label: 'Anexo removido', type: 'warm-gray' };
     case 'checklist.completed':
       return { label: 'Checklist concluído', type: 'green' };
+    case 'checklist.exported':
+      return { label: 'Checklist exportado', type: 'blue' };
     case 'checklist.reopened':
       return { label: 'Checklist reaberto', type: 'warm-gray' };
     case 'checklist.deleted':
@@ -124,6 +126,10 @@ function describe(entry: HistoryEntry): string {
       return `Resultado final: ${String(details.approved ?? 0)} aprovados e ${String(
         details.rejected ?? 0,
       )} reprovados.`;
+    case 'checklist.exported':
+      return `ZIP "${String(details.fileName || 'export.zip')}" gerado com ${String(
+        details.attachmentCount ?? 0,
+      )} anexos.`;
     case 'checklist.reopened':
       return 'Checklist voltou para o status em andamento.';
     case 'checklist.deleted':

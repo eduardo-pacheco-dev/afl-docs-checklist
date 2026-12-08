@@ -1,10 +1,14 @@
+import { zipSync } from 'fflate';
 import type {
   Checklist,
   ChecklistApi,
+  ChecklistExport,
   ChecklistInput,
   ChecklistUpdateInput,
   DeleteAttachmentInput,
+  ExportPartResult,
   HistoryEntry,
+  PublicExport,
   ReviewInput,
   Template,
   TemplateInput,
@@ -14,6 +18,7 @@ import type {
 import { createImageThumbnail } from './image';
 
 const STORAGE_KEY = 'afl-docs-checklist:demo:v4';
+const EXPORTS_STORAGE_KEY = 'afl-docs-checklist:demo:exports:v1';
 const DEFAULT_ACTOR = 'Equipe QA';
 const MAX_DEMO_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 
@@ -21,6 +26,10 @@ interface DemoData {
   templates: Template[];
   checklists: Checklist[];
   history: HistoryEntry[];
+}
+
+interface StoredExport extends PublicExport {
+  zipBase64?: string;
 }
 
 function uid(): string {
@@ -216,6 +225,7 @@ function seedData(): DemoData {
     createdAt: daysAgo(2, 10),
     updatedAt: daysAgo(0, 9),
     completedAt: '',
+    attachments: [],
     items: checklistItems.map((item, index) => {
       if (index === 0 || index === 1 || index === 5) {
         return {
@@ -312,6 +322,23 @@ function persist(data: DemoData): void {
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
+function loadExports(): StoredExport[] {
+  try {
+    const raw = window.localStorage.getItem(EXPORTS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed as StoredExport[];
+    }
+  } catch {
+    // Dados de exportação inválidos são ignorados.
+  }
+  return [];
+}
+
+function persistExports(exports: StoredExport[]): void {
+  window.localStorage.setItem(EXPORTS_STORAGE_KEY, JSON.stringify(exports));
+}
+
 function clone<T>(value: T): T {
   return structuredClone(value);
 }
@@ -346,6 +373,48 @@ function history(
 }
 
 const wait = (ms = 120) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+function safeFileName(value: string): string {
+  return value.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 160) || 'arquivo';
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 1) {
+    binary += String.fromCharCode(bytes[index]);
+  }
+  return btoa(binary);
+}
+
+function exportStamp(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(
+    date.getHours(),
+  )}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+function csvCell(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+function exportDateLabel(value: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat('pt-BR', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(date);
+}
 
 export const mockApi: ChecklistApi = {
   demoMode: true,
@@ -465,6 +534,7 @@ export const mockApi: ChecklistApi = {
       createdAt: now,
       updatedAt: now,
       completedAt: '',
+      attachments: [],
       items: template.items.map((item) => ({
         id: uid(),
         templateItemId: item.id,
@@ -574,8 +644,10 @@ export const mockApi: ChecklistApi = {
     const data = load();
     const checklist = data.checklists.find((item) => item.id === input.checklistId);
     if (!checklist) throw new Error('Checklist não encontrado.');
-    const item = checklist.items.find((entry) => entry.id === input.itemId);
-    if (!item) throw new Error('Item não encontrado.');
+    const item = input.itemId
+      ? checklist.items.find((entry) => entry.id === input.itemId)
+      : undefined;
+    if (input.itemId && !item) throw new Error('Item não encontrado.');
     if (!input.fileName.trim()) throw new Error('Selecione um arquivo.');
     if (!input.dataBase64) throw new Error('Arquivo vazio ou inválido.');
     if (input.size > MAX_DEMO_ATTACHMENT_BYTES) {
@@ -608,7 +680,11 @@ export const mockApi: ChecklistApi = {
       thumbnailDataUrl,
     };
 
-    item.attachments = [...(item.attachments || []), attachment];
+    if (item) {
+      item.attachments = [...(item.attachments || []), attachment];
+    } else {
+      checklist.attachments = [...(checklist.attachments || []), attachment];
+    }
     checklist.updatedAt = now;
 
     history(data, {
@@ -618,7 +694,7 @@ export const mockApi: ChecklistApi = {
       entityId: checklist.id,
       entityName: checklist.title,
       details: {
-        itemTitle: item.title,
+        itemTitle: item ? item.title : 'Anexos do checklist',
         fileName: attachment.fileName,
         kind: attachment.kind,
         size: attachment.size,
@@ -634,12 +710,19 @@ export const mockApi: ChecklistApi = {
     const data = load();
     const checklist = data.checklists.find((item) => item.id === input.checklistId);
     if (!checklist) throw new Error('Checklist não encontrado.');
-    const item = checklist.items.find((entry) => entry.id === input.itemId);
-    if (!item) throw new Error('Item não encontrado.');
-    const attachment = (item.attachments || []).find((entry) => entry.id === input.attachmentId);
+    const item = input.itemId
+      ? checklist.items.find((entry) => entry.id === input.itemId)
+      : undefined;
+    if (input.itemId && !item) throw new Error('Item não encontrado.');
+    const sourceAttachments = item ? item.attachments || [] : checklist.attachments || [];
+    const attachment = sourceAttachments.find((entry) => entry.id === input.attachmentId);
     if (!attachment) throw new Error('Anexo não encontrado.');
 
-    item.attachments = (item.attachments || []).filter((entry) => entry.id !== input.attachmentId);
+    if (item) {
+      item.attachments = sourceAttachments.filter((entry) => entry.id !== input.attachmentId);
+    } else {
+      checklist.attachments = sourceAttachments.filter((entry) => entry.id !== input.attachmentId);
+    }
     checklist.updatedAt = new Date().toISOString();
 
     history(data, {
@@ -649,7 +732,7 @@ export const mockApi: ChecklistApi = {
       entityId: checklist.id,
       entityName: checklist.title,
       details: {
-        itemTitle: item.title,
+        itemTitle: item ? item.title : 'Anexos do checklist',
         fileName: attachment.fileName,
         kind: attachment.kind,
       },
@@ -657,6 +740,247 @@ export const mockApi: ChecklistApi = {
 
     persist(data);
     return clone(checklist);
+  },
+
+  async exportChecklist(id, actor) {
+    await wait();
+    const data = load();
+    const checklist = data.checklists.find((item) => item.id === id);
+    if (!checklist) throw new Error('Checklist não encontrado.');
+    if (checklist.status !== 'concluido') {
+      throw new Error('Finalize o checklist antes de exportar.');
+    }
+
+    const files: Record<string, Uint8Array> = {};
+    const csvLines = [
+      ['Seção', 'Item', 'Status', 'Obrigatório', 'Avaliado por', 'Avaliado em', 'Motivo', 'Anexos']
+        .map(csvCell)
+        .join(';'),
+    ];
+    const jsonItems: unknown[] = [];
+    let attachmentCount = 0;
+
+    checklist.items.forEach((item) => {
+      const order = String(item.order + 1).padStart(2, '0');
+      const itemFolder =
+        safeFileName(`${order} - ${item.title}`).slice(0, 100) || order;
+      const usedNames: Record<string, number> = {};
+      const attachmentNames: string[] = [];
+
+      (item.attachments || []).forEach((attachment) => {
+        if (!attachment.dataUrl) return;
+        const comma = attachment.dataUrl.indexOf(',');
+        if (comma < 0) return;
+        let fileName = safeFileName(attachment.fileName);
+        const originalKey = `${itemFolder}/${fileName}`;
+        const count = usedNames[originalKey] || 0;
+        if (count > 0) {
+          const dot = fileName.lastIndexOf('.');
+          const base = dot > 0 ? fileName.slice(0, dot) : fileName;
+          const extension = dot > 0 ? fileName.slice(dot) : '';
+          fileName = `${base} (${count})${extension}`;
+        }
+        usedNames[originalKey] = count + 1;
+        files[`${itemFolder}/${fileName}`] = base64ToBytes(
+          attachment.dataUrl.slice(comma + 1),
+        );
+        attachmentNames.push(attachment.fileName);
+        attachmentCount += 1;
+      });
+
+      csvLines.push(
+        [
+          item.section,
+          item.title,
+          item.status === 'aprovado'
+            ? 'Aprovado'
+            : item.status === 'reprovado'
+              ? 'Reprovado'
+              : 'Pendente',
+          item.required ? 'Sim' : 'Não',
+          item.reviewedBy,
+          exportDateLabel(item.reviewedAt),
+          item.reason,
+          attachmentNames.join(' | '),
+        ]
+          .map(csvCell)
+          .join(';'),
+      );
+
+      jsonItems.push({
+        section: item.section,
+        title: item.title,
+        description: item.description,
+        required: item.required,
+        status: item.status,
+        reason: item.reason,
+        reviewedBy: item.reviewedBy,
+        reviewedAt: item.reviewedAt,
+        attachments: (item.attachments || []).map((attachment) => ({
+          fileName: attachment.fileName,
+          mimeType: attachment.mimeType,
+          size: attachment.size,
+        })),
+      });
+    });
+
+    const generalAttachments = checklist.attachments || [];
+    const generalFolder = '00 - Anexos do checklist';
+    const generalNames: string[] = [];
+    const generalUsed: Record<string, number> = {};
+    generalAttachments.forEach((attachment) => {
+      if (!attachment.dataUrl) return;
+      const comma = attachment.dataUrl.indexOf(',');
+      if (comma < 0) return;
+      let fileName = safeFileName(attachment.fileName);
+      const originalKey = `${generalFolder}/${fileName}`;
+      const count = generalUsed[originalKey] || 0;
+      if (count > 0) {
+        const dot = fileName.lastIndexOf('.');
+        const base = dot > 0 ? fileName.slice(0, dot) : fileName;
+        const extension = dot > 0 ? fileName.slice(dot) : '';
+        fileName = `${base} (${count})${extension}`;
+      }
+      generalUsed[originalKey] = count + 1;
+      files[`${generalFolder}/${fileName}`] = base64ToBytes(
+        attachment.dataUrl.slice(comma + 1),
+      );
+      generalNames.push(attachment.fileName);
+      attachmentCount += 1;
+    });
+
+    if (generalAttachments.length > 0) {
+      csvLines.push(
+        ['Checklist', 'Anexos do checklist', '', '', '', '', '', generalNames.join(' | ')]
+          .map(csvCell)
+          .join(';'),
+      );
+    }
+
+    const encoder = new TextEncoder();
+    files['resumo.csv'] = encoder.encode(`\ufeff${csvLines.join('\r\n')}`);
+    files['checklist.json'] = encoder.encode(
+      JSON.stringify(
+        {
+          checklist: {
+            id: checklist.id,
+            title: checklist.title,
+            aflCode: checklist.aflCode,
+            oc: checklist.oc,
+            siteId: checklist.siteId,
+            templateName: checklist.templateName,
+            assignee: checklist.assignee,
+            notes: checklist.notes,
+            status: checklist.status,
+            createdAt: checklist.createdAt,
+            updatedAt: checklist.updatedAt,
+            completedAt: checklist.completedAt,
+          },
+          items: jsonItems,
+          checklistAttachments: generalAttachments.map((attachment) => ({
+            fileName: attachment.fileName,
+            mimeType: attachment.mimeType,
+            size: attachment.size,
+          })),
+          exportedAt: new Date().toISOString(),
+          exportedBy: actor || DEFAULT_ACTOR,
+        },
+        null,
+        2,
+      ),
+    );
+
+    const zipped = zipSync(files, { level: 6 });
+    const blob = new Blob([zipped], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const now = new Date();
+    const baseName = [checklist.aflCode, checklist.oc, checklist.siteId, checklist.title]
+      .filter((value) => value.trim() !== '')
+      .join(' - ');
+    const fileName = safeFileName(
+      `${baseName || checklist.id} - export - ${exportStamp(now)}.zip`,
+    );
+    const createdAt = now.toISOString();
+    const token = uid().replace(/-/g, '');
+    const pageExport: StoredExport = {
+      token,
+      fileName,
+      url,
+      downloadUrl: url,
+      size: blob.size,
+      createdAt,
+      attachmentCount,
+      itemCount: checklist.items.length,
+      checklist: {
+        title: checklist.title,
+        aflCode: checklist.aflCode,
+        oc: checklist.oc,
+        siteId: checklist.siteId,
+        templateName: checklist.templateName,
+        assignee: checklist.assignee,
+        createdAt: checklist.createdAt,
+        completedAt: checklist.completedAt,
+      },
+      items: checklist.items.map((item) => ({
+        section: item.section,
+        title: item.title,
+        status: item.status,
+        required: item.required,
+        reason: item.reason,
+        reviewedBy: item.reviewedBy,
+        reviewedAt: item.reviewedAt,
+        attachmentCount: (item.attachments || []).length,
+      })),
+      mode: 'zip',
+      parts: [],
+      zipBase64: zipped.length <= 3 * 1024 * 1024 ? bytesToBase64(zipped) : undefined,
+    };
+    const exports = loadExports();
+    exports.unshift(pageExport);
+    persistExports(exports);
+
+    history(data, {
+      actor: actor || DEFAULT_ACTOR,
+      action: 'checklist.exported',
+      entityType: 'checklist',
+      entityId: checklist.id,
+      entityName: checklist.title,
+      details: {
+        fileName,
+        size: blob.size,
+        attachmentCount,
+        itemCount: checklist.items.length,
+        token,
+      },
+    });
+    persist(data);
+
+    return {
+      fileName,
+      url,
+      downloadUrl: url,
+      size: blob.size,
+      createdAt,
+      attachmentCount,
+      token,
+      pageUrl: `${window.location.origin}${window.location.pathname}#/export/${token}`,
+      mode: 'zip',
+      parts: [],
+    } satisfies ChecklistExport;
+  },
+
+  async getExport(token) {
+    await wait();
+    const record = loadExports().find((entry) => entry.token === token);
+    if (!record) return null;
+    const { zipBase64, ...publicRecord } = record;
+    if (!zipBase64) return publicRecord;
+    const downloadUrl = `data:application/zip;base64,${zipBase64}`;
+    return { ...publicRecord, url: downloadUrl, downloadUrl };
+  },
+
+  async getExportPart(_token, _part): Promise<ExportPartResult> {
+    throw new Error('Exportação em partes está disponível apenas no Apps Script.');
   },
 
   async completeChecklist(id, actor) {

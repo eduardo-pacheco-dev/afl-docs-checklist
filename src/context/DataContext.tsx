@@ -10,6 +10,7 @@ import {
 import { api, isDemoMode } from '../lib/api';
 import type {
   Checklist,
+  ChecklistExport,
   ChecklistInput,
   ChecklistUpdateInput,
   DeleteAttachmentInput,
@@ -38,6 +39,7 @@ interface DataContextValue {
   reviewItem: (input: ReviewInput) => Promise<Checklist>;
   uploadAttachment: (input: UploadAttachmentInput) => Promise<Checklist>;
   deleteAttachment: (input: DeleteAttachmentInput) => Promise<Checklist>;
+  exportChecklist: (id: string) => Promise<ChecklistExport>;
   completeChecklist: (id: string) => Promise<Checklist>;
   reopenChecklist: (id: string) => Promise<Checklist>;
   deleteChecklist: (id: string) => Promise<void>;
@@ -172,6 +174,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [actor, refreshHistory],
   );
 
+  const exportChecklist = useCallback(
+    async (id: string) => {
+      const result = await api.exportChecklist(id, actor);
+      await refreshHistory();
+      return result;
+    },
+    [actor, refreshHistory],
+  );
+
   const completeChecklist = useCallback(
     async (id: string) => {
       const updated = await api.completeChecklist(id, actor);
@@ -222,6 +233,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       reviewItem,
       uploadAttachment,
       deleteAttachment,
+      exportChecklist,
       completeChecklist,
       reopenChecklist,
       deleteChecklist,
@@ -244,6 +256,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       reviewItem,
       uploadAttachment,
       deleteAttachment,
+      exportChecklist,
       completeChecklist,
       reopenChecklist,
       deleteChecklist,

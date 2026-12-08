@@ -12,17 +12,20 @@ import {
   Video,
   View,
 } from '@carbon/icons-react';
-import type { Attachment, ChecklistItem } from '../../types';
+import type { Attachment } from '../../types';
 import { useData } from '../../context/DataContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { ConfirmModal } from '../ConfirmModal';
 import { formatDateTime, formatFileSize } from '../../lib/format';
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const MAX_CHECKLIST_ATTACHMENT_BYTES = 40 * 1024 * 1024;
 
-interface ChecklistItemAttachmentsProps {
+interface ChecklistAttachmentsProps {
   checklistId: string;
-  item: ChecklistItem;
+  itemId: string;
+  itemTitle: string;
+  attachments: Attachment[];
 }
 
 function fileToBase64(
@@ -96,7 +99,12 @@ function AttachmentThumb({ attachment }: { attachment: Attachment }) {
   );
 }
 
-export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAttachmentsProps) {
+export function ChecklistAttachments({
+  checklistId,
+  itemId,
+  itemTitle,
+  attachments,
+}: ChecklistAttachmentsProps) {
   const { uploadAttachment, deleteAttachment } = useData();
   const { notify } = useNotifications();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -106,8 +114,8 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
   const [toDelete, setToDelete] = useState<Attachment | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [preview, setPreview] = useState<Attachment | null>(null);
-
-  const attachments = item.attachments || [];
+  const maxFileBytes = itemId ? MAX_ATTACHMENT_BYTES : MAX_CHECKLIST_ATTACHMENT_BYTES;
+  const maxFileLabel = itemId ? '20 MB' : '40 MB';
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -127,8 +135,8 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
         phase: 'reading',
       });
 
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        failures.push(`${file.name}: maior que 20 MB`);
+      if (file.size > maxFileBytes) {
+        failures.push(`${file.name}: maior que ${maxFileLabel}`);
         completed += 1;
         setUploading({
           total: selected.length,
@@ -156,7 +164,7 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
         );
         await uploadAttachment({
           checklistId,
-          itemId: item.id,
+          itemId,
           fileName: file.name,
           mimeType: file.type || 'application/octet-stream',
           size: file.size,
@@ -190,7 +198,7 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
       notify(
         'success',
         `${uploaded} ${uploaded === 1 ? 'anexo enviado' : 'anexos enviados'}`,
-        failures.length > 0 ? 'Alguns arquivos não puderam ser enviados.' : item.title,
+        failures.length > 0 ? 'Alguns arquivos não puderam ser enviados.' : itemTitle,
       );
     }
     if (failures.length > 0) {
@@ -241,7 +249,7 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
     try {
       await deleteAttachment({
         checklistId,
-        itemId: item.id,
+        itemId,
         attachmentId: toDelete.id,
       });
       notify('success', 'Anexo removido', toDelete.fileName);
@@ -396,7 +404,8 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
 
       {attachments.length === 0 ? (
         <p className="attachments-hint">
-          Arraste e solte arquivos aqui ou use Anexar. Fotos, vídeos ou arquivos de até 20 MB.
+          Arraste e solte arquivos aqui ou use Anexar. Fotos, vídeos ou arquivos de até{' '}
+          {maxFileLabel}.
         </p>
       ) : (
         <div className="attachment-grid">
@@ -562,7 +571,7 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
       >
         <p>
           O arquivo <strong>{toDelete?.fileName}</strong> será movido para a lixeira do Drive e
-          removido deste item.
+          removido deste checklist.
         </p>
       </ConfirmModal>
     </div>

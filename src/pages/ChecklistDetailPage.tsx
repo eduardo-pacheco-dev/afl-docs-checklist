@@ -14,22 +14,25 @@ import {
   ArrowLeft,
   Checkmark,
   Close,
+  Copy,
+  Download,
   Edit,
+  Launch,
   Reset,
   Task,
   TrashCan,
   WarningAlt,
 } from '@carbon/icons-react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { ChecklistItem } from '../types';
+import type { ChecklistExport, ChecklistItem } from '../types';
 import { useData } from '../context/DataContext';
 import { useNotifications } from '../context/NotificationContext';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { EmptyState } from '../components/EmptyState';
 import { ChecklistStatusTag, ReviewStatusTag } from '../components/StatusTag';
 import { ReviewBar } from '../components/ReviewBar';
-import { ChecklistItemAttachments } from '../components/checklists/ChecklistItemAttachments';
-import { formatDateTime } from '../lib/format';
+import { ChecklistAttachments } from '../components/checklists/ChecklistAttachments';
+import { formatDateTime, formatFileSize } from '../lib/format';
 
 function groupBySection(items: ChecklistItem[]): { section: string; items: ChecklistItem[] }[] {
   const sorted = [...items].sort((a, b) => a.order - b.order);
@@ -53,6 +56,7 @@ export function ChecklistDetailPage() {
     completeChecklist,
     reopenChecklist,
     deleteChecklist,
+    exportChecklist,
   } = useData();
   const { notify } = useNotifications();
   const checklist = id ? getChecklist(id) : undefined;
@@ -76,6 +80,9 @@ export function ChecklistDetailPage() {
   const [editNotes, setEditNotes] = useState('');
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportResult, setExportResult] = useState<ChecklistExport | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const summary = (() => {
@@ -209,6 +216,8 @@ export function ChecklistDetailPage() {
     setActionError(null);
     try {
       await reopenChecklist(checklist.id);
+      setExportResult(null);
+      setExportError(null);
       notify('info', 'Checklist reaberto', 'Os itens voltaram a poder ser avaliados.');
       setReopenOpen(false);
     } catch (caught) {
@@ -231,6 +240,46 @@ export function ChecklistDetailPage() {
       setDeleting(false);
     }
   };
+
+  const handleExport = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const result = await exportChecklist(checklist.id);
+      setExportResult(result);
+      notify(
+        'success',
+        'Exportação gerada',
+        result.mode === 'parts'
+          ? `${result.parts.length} partes ZIP estão disponíveis na página externa.`
+          : 'O link externo para download está disponível.',
+      );
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : 'Não foi possível exportar o checklist.';
+      setExportError(message);
+      notify('error', 'Falha ao exportar', message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const copyExportLink = async () => {
+    if (!exportResult) return;
+    const pageUrl =
+      exportResult.pageUrl ||
+      `${window.location.href.split('#')[0]}#/export/${exportResult.token}`;
+    try {
+      await navigator.clipboard.writeText(pageUrl);
+      notify('success', 'Link copiado', 'Cole o link para compartilhar a página de download.');
+    } catch {
+      notify('error', 'Não foi possível copiar', 'Abra o link e copie manualmente.');
+    }
+  };
+
+  const exportPageUrl = exportResult
+    ? exportResult.pageUrl ||
+      `${window.location.href.split('#')[0]}#/export/${exportResult.token}`
+    : '';
 
   return (
     <div className="page">
@@ -356,6 +405,104 @@ export function ChecklistDetailPage() {
         </div>
       </dl>
 
+      <Tile className="checklist-attachments-panel">
+        <div className="checklist-attachments-heading">
+          <h2>Anexos do checklist</h2>
+          <p>Fotos, vídeos ou arquivos gerais deste checklist, fora dos itens individuais.</p>
+        </div>
+        <ChecklistAttachments
+          checklistId={checklist.id}
+          itemId=""
+          itemTitle="Anexos do checklist"
+          attachments={checklist.attachments || []}
+        />
+      </Tile>
+
+      {isComplete && (
+        <Tile className="export-panel">
+          <div className="export-panel-head">
+            <div className="export-panel-copy">
+              <h2>Exportar checklist</h2>
+              <p>
+                Gera um ZIP — ou partes ZIP de até 40 MB em exportações grandes — com todos os
+                anexos, o resumo dos itens e os dados do checklist. O link externo pode ser
+                compartilhado.
+              </p>
+            </div>
+            <Button
+              kind="tertiary"
+              renderIcon={Download}
+              disabled={exporting}
+              onClick={() => void handleExport()}
+            >
+              {exporting ? 'Gerando…' : exportResult ? 'Gerar novo' : 'Gerar exportação'}
+            </Button>
+          </div>
+
+          {exportError && (
+            <InlineNotification
+              kind="error"
+              title="Não foi possível exportar"
+              subtitle={exportError}
+              lowContrast
+              onCloseButtonClick={() => setExportError(null)}
+              className="export-error"
+            />
+          )}
+
+          {exportResult && (
+            <div className="export-result">
+              <div className="export-result-info">
+                <strong>{exportResult.fileName}</strong>
+                <span>
+                  {formatFileSize(exportResult.size)} · {exportResult.attachmentCount}{' '}
+                  {exportResult.attachmentCount === 1 ? 'anexo' : 'anexos'}
+                  {exportResult.mode === 'parts' && ` · ${exportResult.parts.length} partes`} ·{' '}
+                  {formatDateTime(exportResult.createdAt)}
+                </span>
+                {exportResult.mode === 'parts' && (
+                  <span>
+                    Exportação grande: baixe as partes pela página externa.
+                  </span>
+                )}
+              </div>
+              <div className="export-result-actions">
+                <Button
+                  kind="primary"
+                  size="sm"
+                  renderIcon={Launch}
+                  href={exportPageUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Abrir página externa
+                </Button>
+                {exportResult.mode === 'zip' && (
+                  <Button
+                    kind="tertiary"
+                    size="sm"
+                    renderIcon={Download}
+                    href={exportResult.downloadUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Baixar ZIP
+                  </Button>
+                )}
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  renderIcon={Copy}
+                  onClick={() => void copyExportLink()}
+                >
+                  Copiar link
+                </Button>
+              </div>
+            </div>
+          )}
+        </Tile>
+      )}
+
       <div className="review-sections">
         {sections.map((group) => {
           const approved = group.items.filter((item) => item.status === 'aprovado').length;
@@ -402,7 +549,12 @@ export function ChecklistDetailPage() {
                           </div>
                         )}
 
-                        <ChecklistItemAttachments checklistId={checklist.id} item={item} />
+                        <ChecklistAttachments
+                          checklistId={checklist.id}
+                          itemId={item.id}
+                          itemTitle={item.title}
+                          attachments={item.attachments || []}
+                        />
                       </div>
 
                       {!isComplete && (

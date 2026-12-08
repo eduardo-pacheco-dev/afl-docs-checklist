@@ -9,7 +9,7 @@
  * Depois crie uma nova versão da implantação do Web App.
  */
 
-var VERSION = '1.4.4';
+var VERSION = '1.7.2';
 
 var SHEETS = {
   templates: 'Templates',
@@ -17,11 +17,16 @@ var SHEETS = {
   checklists: 'Checklists',
   checklistItems: 'ChecklistItems',
   attachments: 'Attachments',
+  exports: 'Exports',
   history: 'History',
 };
 
 var MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+var MAX_CHECKLIST_ATTACHMENT_BYTES = 40 * 1024 * 1024;
+var MAX_EXPORT_BYTES = 700 * 1024 * 1024;
+var MAX_EXPORT_PART_BYTES = 40 * 1024 * 1024;
 var ATTACHMENTS_FOLDER_NAME = 'AFL Docs Checklist - Anexos';
+var EXPORTS_FOLDER_NAME = 'Exportacoes';
 
 var HEADERS = {
   Templates: ['id', 'name', 'description', 'category', 'createdAt', 'updatedAt'],
@@ -67,6 +72,25 @@ var HEADERS = {
     'kind',
     'createdAt',
     'uploadedBy',
+  ],
+  Exports: [
+    'token',
+    'checklistId',
+    'checklistTitle',
+    'fileName',
+    'driveFileId',
+    'driveUrl',
+    'downloadUrl',
+    'size',
+    'attachmentCount',
+    'itemCount',
+    'createdAt',
+    'summary',
+    'mode',
+    'partCount',
+    'parts',
+    'manifestFileId',
+    'exportFolderId',
   ],
   History: ['id', 'timestamp', 'actor', 'action', 'entityType', 'entityId', 'entityName', 'details'],
 };
@@ -117,7 +141,7 @@ function doGet(e) {
   }
 
   // Somente leituras são permitidas via GET (útil para testar no navegador).
-  var readActions = ['listTemplates', 'getTemplate', 'listChecklists', 'getChecklist', 'listHistory'];
+  var readActions = ['listTemplates', 'getTemplate', 'listChecklists', 'getChecklist', 'listHistory', 'getExport'];
   if (readActions.indexOf(params.action) === -1) {
     return jsonOut({ ok: false, error: 'Ação não permitida via GET. Use POST.' });
   }
@@ -216,6 +240,12 @@ function handleAction(payload) {
       return uploadAttachment(payload);
     case 'deleteAttachment':
       return deleteAttachment(payload);
+    case 'exportChecklist':
+      return exportChecklist(payload);
+    case 'getExport':
+      return getExportByToken(payload);
+    case 'getExportPart':
+      return getExportPart(payload);
     case 'completeChecklist':
       return completeChecklist(payload);
     case 'reopenChecklist':
@@ -652,6 +682,7 @@ function rowToChecklist(row) {
     createdAt: toText(row.createdAt),
     updatedAt: toText(row.updatedAt),
     completedAt: toText(row.completedAt),
+    attachments: [],
   };
 }
 
@@ -876,13 +907,25 @@ function listChecklists() {
         .map(function (item) {
           item.attachments = attachmentRows
             .filter(function (attachment) {
-              return toText(attachment.checklistId) === checklist.id && toText(attachment.itemId) === item.id;
+              return (
+                toText(attachment.checklistId) === checklist.id &&
+                toText(attachment.itemId) === item.id
+              );
             })
             .map(rowToAttachment)
             .sort(sortByCreatedDesc);
           return item;
         })
         .sort(sortByOrder);
+      checklist.attachments = attachmentRows
+        .filter(function (attachment) {
+          return (
+            toText(attachment.checklistId) === checklist.id &&
+            toText(attachment.itemId) === ''
+          );
+        })
+        .map(rowToAttachment)
+        .sort(sortByCreatedDesc);
       return checklist;
     })
     .sort(sortByUpdatedDesc);
@@ -915,6 +958,12 @@ function getChecklistById(id) {
       return item;
     })
     .sort(sortByOrder);
+  checklist.attachments = attachmentRows
+    .filter(function (attachment) {
+      return toText(attachment.itemId) === '';
+    })
+    .map(rowToAttachment)
+    .sort(sortByCreatedDesc);
   return checklist;
 }
 
@@ -1070,8 +1119,10 @@ function uploadAttachment(payload) {
   if (!base64) throw new Error('Arquivo vazio ou inválido.');
 
   var declaredSize = toNumber(payload.size, 0);
-  if (declaredSize > MAX_ATTACHMENT_BYTES) {
-    throw new Error('Cada arquivo pode ter no máximo 20 MB.');
+  var maxBytes = item ? MAX_ATTACHMENT_BYTES : MAX_CHECKLIST_ATTACHMENT_BYTES;
+  var maxLabel = item ? '20 MB' : '40 MB';
+  if (declaredSize > maxBytes) {
+    throw new Error('Cada anexo pode ter no máximo ' + maxLabel + '.');
   }
 
   var bytes;
@@ -1081,8 +1132,8 @@ function uploadAttachment(payload) {
     throw new Error('Não foi possível decodificar o arquivo enviado.');
   }
   if (bytes.length === 0) throw new Error('Arquivo vazio ou inválido.');
-  if (bytes.length > MAX_ATTACHMENT_BYTES) {
-    throw new Error('Cada arquivo pode ter no máximo 20 MB.');
+  if (bytes.length > maxBytes) {
+    throw new Error('Cada anexo pode ter no máximo ' + maxLabel + '.');
   }
 
   var fileName = sanitizeFileName(payload.fileName);
@@ -1092,7 +1143,9 @@ function uploadAttachment(payload) {
   var now = nowIso();
   var folder;
   try {
-    folder = getItemAttachmentFolder(checklist, item);
+    folder = item
+      ? getItemAttachmentFolder(checklist, item)
+      : getChecklistGeneralAttachmentsFolder(checklist);
   } catch (error) {
     throw driveAccessError(error);
   }
@@ -1124,7 +1177,7 @@ function uploadAttachment(payload) {
       appendRecord(SHEETS.attachments, attachment);
       updateRecord(SHEETS.checklists, checklistId, { updatedAt: now });
       logHistory(actor, 'checklist.attachment_added', 'checklist', checklistId, checklist.title, {
-        itemTitle: item.title,
+        itemTitle: item ? item.title : 'Anexos do checklist',
         fileName: fileName,
         kind: kind,
         size: bytes.length,
@@ -1149,12 +1202,15 @@ function deleteAttachment(payload) {
   var checklist = getChecklistById(checklistId);
   if (!checklist) throw new Error('Checklist não encontrado.');
 
-  var item = checklist.items.filter(function (entry) {
-    return entry.id === itemId;
-  })[0];
-  if (!item) throw new Error('Item não encontrado.');
+  var item = null;
+  if (itemId) {
+    item = checklist.items.filter(function (entry) {
+      return entry.id === itemId;
+    })[0];
+    if (!item) throw new Error('Item não encontrado.');
+  }
 
-  var attachment = item.attachments.filter(function (entry) {
+  var attachment = (item ? item.attachments : checklist.attachments || []).filter(function (entry) {
     return entry.id === attachmentId;
   })[0];
   if (!attachment) throw new Error('Anexo não encontrado.');
@@ -1173,13 +1229,609 @@ function deleteAttachment(payload) {
     });
     updateRecord(SHEETS.checklists, checklistId, { updatedAt: nowIso() });
     logHistory(actorName(payload.actor), 'checklist.attachment_removed', 'checklist', checklistId, checklist.title, {
-      itemTitle: item.title,
+      itemTitle: item ? item.title : 'Anexos do checklist',
       fileName: attachment.fileName,
       kind: attachment.kind,
     });
   });
 
   return getChecklistById(checklistId);
+}
+
+function exportChecklist(payload) {
+  var id = toText(payload.id);
+  var checklist = getChecklistById(id);
+  if (!checklist) throw new Error('Checklist não encontrado.');
+  if (checklist.status !== 'concluido') {
+    throw new Error('Finalize o checklist antes de exportar.');
+  }
+
+  var actor = actorName(payload.actor);
+  var now = new Date();
+  var timestamp = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyyMMdd-HHmmss');
+  var baseName = [checklist.aflCode, checklist.oc, checklist.siteId, checklist.title]
+    .map(function (value) {
+      return toText(value);
+    })
+    .filter(function (value) {
+      return value !== '';
+    })
+    .join(' - ') || checklist.id;
+
+  var exportFolder;
+  try {
+    exportFolder = getChecklistExportFolder(checklist);
+  } catch (error) {
+    throw driveAccessError(error);
+  }
+
+  var attachments = [];
+  var totalBytes = 0;
+  var usedNames = {};
+  var csvLines = [
+    ['Seção', 'Item', 'Status', 'Obrigatório', 'Avaliado por', 'Avaliado em', 'Motivo', 'Anexos']
+      .map(csvCell)
+      .join(';'),
+  ];
+  var jsonItems = [];
+
+  checklist.items.forEach(function (item) {
+    var order = toNumber(item.order, 0) + 1;
+    var orderPrefix = order < 10 ? '0' + order : String(order);
+    var itemFolder =
+      sanitizeFileName(orderPrefix + ' - ' + (toText(item.title) || toText(item.id))).slice(0, 100) ||
+      orderPrefix;
+
+    (item.attachments || []).forEach(function (attachment) {
+      if (!attachment.driveFileId) return;
+
+      var size = 0;
+      try {
+        size = DriveApp.getFileById(attachment.driveFileId).getSize();
+      } catch (error) {
+        throw new Error(
+          'Não foi possível incluir o anexo "' + attachment.fileName + '": ' + errorMessage(error),
+        );
+      }
+
+      totalBytes += size;
+      if (totalBytes > MAX_EXPORT_BYTES) {
+        throw new Error('A exportação ultrapassa o limite de 700 MB de anexos.');
+      }
+
+      var fileName = sanitizeFileName(attachment.fileName);
+      var nameKey = itemFolder + '/' + fileName;
+      var count = usedNames[nameKey] || 0;
+      if (count > 0) {
+        var dot = fileName.lastIndexOf('.');
+        var base = dot > 0 ? fileName.slice(0, dot) : fileName;
+        var extension = dot > 0 ? fileName.slice(dot) : '';
+        fileName = base + ' (' + count + ')' + extension;
+      }
+      usedNames[nameKey] = count + 1;
+
+      attachments.push({
+        itemFolder: itemFolder,
+        fileName: fileName,
+        path: itemFolder + '/' + fileName,
+        driveFileId: attachment.driveFileId,
+        size: size,
+      });
+    });
+
+    csvLines.push(
+      [
+        item.section,
+        item.title,
+        exportStatusLabel(item.status),
+        item.required ? 'Sim' : 'Não',
+        item.reviewedBy,
+        exportDate(item.reviewedAt),
+        item.reason,
+        (item.attachments || []).map(function (attachment) {
+          return attachment.fileName;
+        }).join(' | '),
+      ]
+        .map(csvCell)
+        .join(';'),
+    );
+
+    jsonItems.push({
+      section: item.section,
+      title: item.title,
+      description: item.description,
+      required: item.required,
+      status: item.status,
+      reason: item.reason,
+      reviewedBy: item.reviewedBy,
+      reviewedAt: item.reviewedAt,
+      attachments: (item.attachments || []).map(function (attachment) {
+        return {
+          fileName: attachment.fileName,
+          mimeType: attachment.mimeType,
+          size: attachment.size,
+          url: attachment.driveUrl,
+        };
+      }),
+    });
+  });
+
+  var generalAttachments = checklist.attachments || [];
+  var generalFolder = '00 - Anexos do checklist';
+  generalAttachments.forEach(function (attachment) {
+    if (!attachment.driveFileId) return;
+
+    var size = 0;
+    try {
+      size = DriveApp.getFileById(attachment.driveFileId).getSize();
+    } catch (error) {
+      throw new Error(
+        'Não foi possível incluir o anexo "' + attachment.fileName + '": ' + errorMessage(error),
+      );
+    }
+
+    totalBytes += size;
+    if (totalBytes > MAX_EXPORT_BYTES) {
+      throw new Error('A exportação ultrapassa o limite de 700 MB de anexos.');
+    }
+
+    var fileName = sanitizeFileName(attachment.fileName);
+    var nameKey = generalFolder + '/' + fileName;
+    var count = usedNames[nameKey] || 0;
+    if (count > 0) {
+      var dot = fileName.lastIndexOf('.');
+      var base = dot > 0 ? fileName.slice(0, dot) : fileName;
+      var extension = dot > 0 ? fileName.slice(dot) : '';
+      fileName = base + ' (' + count + ')' + extension;
+    }
+    usedNames[nameKey] = count + 1;
+
+    attachments.push({
+      itemFolder: generalFolder,
+      fileName: fileName,
+      path: generalFolder + '/' + fileName,
+      driveFileId: attachment.driveFileId,
+      size: size,
+    });
+  });
+
+  if (generalAttachments.length > 0) {
+    csvLines.push(
+      [
+        'Checklist',
+        'Anexos do checklist',
+        '',
+        '',
+        '',
+        '',
+        '',
+        generalAttachments.map(function (attachment) {
+          return attachment.fileName;
+        }).join(' | '),
+      ]
+        .map(csvCell)
+        .join(';'),
+    );
+  }
+
+  var summaryCsv = '\ufeff' + csvLines.join('\r\n');
+  var checklistJson = JSON.stringify(
+    {
+      checklist: {
+        id: checklist.id,
+        title: checklist.title,
+        aflCode: checklist.aflCode,
+        oc: checklist.oc,
+        siteId: checklist.siteId,
+        templateName: checklist.templateName,
+        assignee: checklist.assignee,
+        notes: checklist.notes,
+        status: checklist.status,
+        createdAt: checklist.createdAt,
+        updatedAt: checklist.updatedAt,
+        completedAt: checklist.completedAt,
+      },
+      items: jsonItems,
+      checklistAttachments: generalAttachments.map(function (attachment) {
+        return {
+          fileName: attachment.fileName,
+          mimeType: attachment.mimeType,
+          size: attachment.size,
+          url: attachment.driveUrl,
+        };
+      }),
+      exportedAt: nowIso(),
+      exportedBy: actor,
+    },
+    null,
+    2,
+  );
+
+  var pageSummary = {
+    checklist: {
+      title: checklist.title,
+      aflCode: checklist.aflCode,
+      oc: checklist.oc,
+      siteId: checklist.siteId,
+      templateName: checklist.templateName,
+      assignee: checklist.assignee,
+      createdAt: checklist.createdAt,
+      completedAt: checklist.completedAt,
+    },
+    items: checklist.items.map(function (item) {
+      return {
+        section: item.section,
+        title: item.title,
+        status: item.status,
+        required: item.required,
+        reason: item.reason,
+        reviewedBy: item.reviewedBy,
+        reviewedAt: item.reviewedAt,
+        attachmentCount: (item.attachments || []).length,
+      };
+    }),
+  };
+
+  var token = uid().replace(/-/g, '');
+  var pageUrl = getWebAppBaseUrl() + '#/export/' + token;
+
+  // Até 40 MB: um único ZIP (respeitando o limite de blob do Apps Script).
+  if (totalBytes <= MAX_EXPORT_PART_BYTES) {
+    var zipName = sanitizeFileName(
+      (baseName || checklist.id) + ' - export - ' + timestamp + '.zip',
+    ).slice(0, 160);
+    var blobs = [
+      Utilities.newBlob(summaryCsv, 'text/csv', 'resumo.csv'),
+      Utilities.newBlob(checklistJson, 'application/json', 'checklist.json'),
+    ];
+
+    attachments.forEach(function (attachment) {
+      var blob;
+      try {
+        blob = DriveApp.getFileById(attachment.driveFileId).getBlob();
+      } catch (error) {
+        throw new Error(
+          'Não foi possível incluir o anexo "' + attachment.fileName + '": ' + errorMessage(error),
+        );
+      }
+      blob.setName(attachment.path);
+      blobs.push(blob);
+    });
+
+    var zipBlob;
+    try {
+      zipBlob = Utilities.zip(blobs, zipName);
+    } catch (error) {
+      throw new Error('Não foi possível gerar o ZIP: ' + errorMessage(error));
+    }
+
+    var zipFile;
+    try {
+      zipFile = exportFolder.createFile(zipBlob);
+      shareExportFile(zipFile);
+    } catch (error) {
+      throw driveAccessError(error);
+    }
+
+    var singleResult = {
+      fileName: zipName,
+      url: zipFile.getUrl(),
+      downloadUrl: 'https://drive.google.com/uc?export=download&id=' + zipFile.getId(),
+      size: zipFile.getSize(),
+      createdAt: nowIso(),
+      attachmentCount: attachments.length,
+      token: token,
+      pageUrl: pageUrl,
+      mode: 'zip',
+      parts: [],
+    };
+
+    withLock(function () {
+      appendRecord(SHEETS.exports, {
+        token: token,
+        checklistId: checklist.id,
+        checklistTitle: checklist.title,
+        fileName: zipName,
+        driveFileId: zipFile.getId(),
+        driveUrl: zipFile.getUrl(),
+        downloadUrl: singleResult.downloadUrl,
+        size: singleResult.size,
+        attachmentCount: attachments.length,
+        itemCount: checklist.items.length,
+        createdAt: singleResult.createdAt,
+        summary: JSON.stringify(pageSummary),
+        mode: 'zip',
+        partCount: 0,
+        parts: '[]',
+        manifestFileId: '',
+        exportFolderId: exportFolder.getId(),
+      });
+      logHistory(actor, 'checklist.exported', 'checklist', checklist.id, checklist.title, {
+        fileName: zipName,
+        size: singleResult.size,
+        attachmentCount: attachments.length,
+        itemCount: checklist.items.length,
+        token: token,
+        mode: 'zip',
+      });
+    });
+
+    return singleResult;
+  }
+
+  // Acima de 40 MB: exportação em partes, geradas sob demanda, com limite total de 700 MB.
+  var parts = partitionAttachments(attachments, baseName);
+  var manifest = {
+    exportFolderId: exportFolder.getId(),
+    checklist: pageSummary.checklist,
+    items: pageSummary.items,
+    summaryCsv: summaryCsv,
+    checklistJson: checklistJson,
+    parts: parts,
+  };
+
+  var manifestName = sanitizeFileName(
+    baseName + ' - export - ' + timestamp + ' - manifest.json',
+  ).slice(0, 160);
+  var manifestFile;
+  try {
+    manifestFile = exportFolder.createFile(
+      Utilities.newBlob(JSON.stringify(manifest), 'application/json', manifestName),
+    );
+  } catch (error) {
+    throw driveAccessError(error);
+  }
+
+  var partMeta = parts.map(function (part) {
+    return {
+      index: part.index,
+      size: part.size,
+      fileCount: part.fileCount,
+      fileName: part.fileName,
+    };
+  });
+  var multiResult = {
+    fileName: sanitizeFileName(
+      baseName + ' - export - ' + timestamp + ' (' + parts.length + ' partes)',
+    ).slice(0, 160),
+    url: '',
+    downloadUrl: '',
+    size: totalBytes,
+    createdAt: nowIso(),
+    attachmentCount: attachments.length,
+    token: token,
+    pageUrl: pageUrl,
+    mode: 'parts',
+    parts: partMeta,
+  };
+
+  withLock(function () {
+    appendRecord(SHEETS.exports, {
+      token: token,
+      checklistId: checklist.id,
+      checklistTitle: checklist.title,
+      fileName: multiResult.fileName,
+      driveFileId: '',
+      driveUrl: '',
+      downloadUrl: '',
+      size: totalBytes,
+      attachmentCount: attachments.length,
+      itemCount: checklist.items.length,
+      createdAt: multiResult.createdAt,
+      summary: JSON.stringify(pageSummary),
+      mode: 'parts',
+      partCount: parts.length,
+      parts: JSON.stringify(partMeta),
+      manifestFileId: manifestFile.getId(),
+      exportFolderId: exportFolder.getId(),
+    });
+    logHistory(actor, 'checklist.exported', 'checklist', checklist.id, checklist.title, {
+      fileName: multiResult.fileName,
+      size: totalBytes,
+      attachmentCount: attachments.length,
+      itemCount: checklist.items.length,
+      token: token,
+      mode: 'parts',
+      partCount: parts.length,
+    });
+  });
+
+  return multiResult;
+}
+
+function partitionAttachments(attachments, baseName) {
+  var groups = [];
+  var current = { size: 0, attachments: [] };
+
+  attachments.forEach(function (attachment) {
+    if (
+      current.attachments.length > 0 &&
+      current.size + attachment.size > MAX_EXPORT_PART_BYTES
+    ) {
+      groups.push(current);
+      current = { size: 0, attachments: [] };
+    }
+    current.attachments.push(attachment);
+    current.size += attachment.size;
+  });
+
+  if (current.attachments.length > 0) groups.push(current);
+
+  return groups.map(function (group, index) {
+    var number = index + 1;
+    var prefix = number < 10 ? '0' + number : String(number);
+    return {
+      index: number,
+      size: group.size,
+      fileCount: group.attachments.length,
+      fileName: sanitizeFileName(baseName + ' - parte ' + prefix + '.zip').slice(0, 160),
+      attachments: group.attachments,
+    };
+  });
+}
+
+function getWebAppBaseUrl() {
+  try {
+    var url = ScriptApp.getService().getUrl();
+    if (!url) return '';
+    return String(url).replace(/\/dev$/, '/exec');
+  } catch (error) {
+    return '';
+  }
+}
+
+function getExportByToken(payload) {
+  var token = toText(payload.token || payload.id);
+  if (!token) return null;
+
+  var row = readObjects(SHEETS.exports).filter(function (entry) {
+    return toText(entry.token) === token;
+  })[0];
+  if (!row) return null;
+
+  var summary = {};
+  try {
+    summary = row.summary ? JSON.parse(String(row.summary)) : {};
+  } catch (error) {
+    summary = {};
+  }
+  var parts = [];
+  try {
+    parts = row.parts ? JSON.parse(String(row.parts)) : [];
+  } catch (error) {
+    parts = [];
+  }
+
+  return {
+    token: token,
+    fileName: toText(row.fileName),
+    url: toText(row.driveUrl),
+    downloadUrl: toText(row.downloadUrl),
+    size: toNumber(row.size, 0),
+    createdAt: toText(row.createdAt),
+    attachmentCount: toNumber(row.attachmentCount, 0),
+    itemCount: toNumber(row.itemCount, 0),
+    checklist: summary.checklist || {},
+    items: summary.items || [],
+    mode: toText(row.mode) === 'parts' ? 'parts' : 'zip',
+    parts: parts,
+  };
+}
+
+function getExportPart(payload) {
+  var token = toText(payload.token);
+  var partIndex = toNumber(payload.part, 0);
+  if (!token || partIndex < 1) throw new Error('Parte de exportação inválida.');
+
+  var row = readObjects(SHEETS.exports).filter(function (entry) {
+    return toText(entry.token) === token;
+  })[0];
+  if (!row) throw new Error('Exportação não encontrada.');
+  if (toText(row.mode) !== 'parts') throw new Error('Esta exportação não usa partes.');
+  if (!row.manifestFileId) throw new Error('Manifesto de exportação não encontrado.');
+
+  var manifest;
+  try {
+    manifest = JSON.parse(
+      DriveApp.getFileById(toText(row.manifestFileId)).getBlob().getDataAsString(),
+    );
+  } catch (error) {
+    throw driveAccessError(error);
+  }
+
+  var part = (manifest.parts || []).filter(function (entry) {
+    return toNumber(entry.index, 0) === partIndex;
+  })[0];
+  if (!part) throw new Error('Parte não encontrada.');
+
+  var folder;
+  try {
+    folder = DriveApp.getFolderById(toText(manifest.exportFolderId || row.exportFolderId));
+  } catch (error) {
+    throw driveAccessError(error);
+  }
+
+  var existing = folder.getFilesByName(part.fileName);
+  if (existing.hasNext()) {
+    var existingFile = existing.next();
+    return {
+      index: part.index,
+      fileName: part.fileName,
+      url: existingFile.getUrl(),
+      downloadUrl: 'https://drive.google.com/uc?export=download&id=' + existingFile.getId(),
+      size: existingFile.getSize(),
+    };
+  }
+
+  var blobs = [];
+  (part.attachments || []).forEach(function (attachment) {
+    var blob;
+    try {
+      blob = DriveApp.getFileById(attachment.driveFileId).getBlob();
+    } catch (error) {
+      throw new Error(
+        'Não foi possível incluir o anexo "' + attachment.fileName + '": ' + errorMessage(error),
+      );
+    }
+    blob.setName(attachment.path || attachment.fileName);
+    blobs.push(blob);
+  });
+
+  if (partIndex === 1) {
+    if (manifest.summaryCsv) {
+      blobs.push(Utilities.newBlob(manifest.summaryCsv, 'text/csv', 'resumo.csv'));
+    }
+    if (manifest.checklistJson) {
+      blobs.push(Utilities.newBlob(manifest.checklistJson, 'application/json', 'checklist.json'));
+    }
+  }
+
+  var zipBlob;
+  try {
+    zipBlob = Utilities.zip(blobs, part.fileName);
+  } catch (error) {
+    throw new Error('Não foi possível gerar a parte ' + partIndex + ': ' + errorMessage(error));
+  }
+
+  var zipFile;
+  try {
+    zipFile = folder.createFile(zipBlob);
+    shareExportFile(zipFile);
+  } catch (error) {
+    throw driveAccessError(error);
+  }
+
+  return {
+    index: part.index,
+    fileName: part.fileName,
+    url: zipFile.getUrl(),
+    downloadUrl: 'https://drive.google.com/uc?export=download&id=' + zipFile.getId(),
+    size: zipFile.getSize(),
+  };
+}
+
+function getChecklistExportFolder(checklist) {
+  var checklistFolder = getChecklistAttachmentFolder(checklist);
+  var folders = checklistFolder.getFoldersByName(EXPORTS_FOLDER_NAME);
+  if (folders.hasNext()) return folders.next();
+  return checklistFolder.createFolder(EXPORTS_FOLDER_NAME);
+}
+
+function csvCell(value) {
+  return '"' + toText(value).replace(/"/g, '""') + '"';
+}
+
+function exportStatusLabel(status) {
+  if (status === 'aprovado') return 'Aprovado';
+  if (status === 'reprovado') return 'Reprovado';
+  return 'Pendente';
+}
+
+function exportDate(value) {
+  if (!value) return '';
+  var date = new Date(value);
+  if (isNaN(date.getTime())) return toText(value);
+  return Utilities.formatDate(date, Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm');
 }
 
 function sanitizeFileName(value) {
@@ -1261,6 +1913,14 @@ function getItemAttachmentFolder(checklist, item) {
   return checklistFolder.createFolder(folderName);
 }
 
+function getChecklistGeneralAttachmentsFolder(checklist) {
+  var checklistFolder = getChecklistAttachmentFolder(checklist);
+  var folderName = '00 - Anexos do checklist';
+  var folders = checklistFolder.getFoldersByName(folderName);
+  if (folders.hasNext()) return folders.next();
+  return checklistFolder.createFolder(folderName);
+}
+
 function shareAttachment(file) {
   try {
     file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
@@ -1272,6 +1932,20 @@ function shareAttachment(file) {
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (error) {
     Logger.log('Não foi possível compartilhar o anexo por link: ' + errorMessage(error));
+  }
+}
+
+function shareExportFile(file) {
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return;
+  } catch (error) {
+    Logger.log('Não foi possível tornar o ZIP público; tentando domínio: ' + errorMessage(error));
+  }
+  try {
+    file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (error) {
+    Logger.log('Não foi possível compartilhar o ZIP por link: ' + errorMessage(error));
   }
 }
 
@@ -1342,6 +2016,16 @@ function deleteChecklist(payload) {
           }
         }
       });
+    });
+
+    (checklist.attachments || []).forEach(function (attachment) {
+      if (attachment.driveFileId) {
+        try {
+          DriveApp.getFileById(attachment.driveFileId).setTrashed(true);
+        } catch (error) {
+          Logger.log('Não foi possível mover o anexo para a lixeira: ' + errorMessage(error));
+        }
+      }
     });
 
     deleteWhere(SHEETS.checklists, function (row) {

@@ -12,10 +12,11 @@ Aplicação de checklists com templates reutilizáveis, aprovação/reprovação
 - **Três modos de visualização**: tabela, cartões e quadro Kanban, com preferência salva no navegador.
 - **Filtros e classificação**: por status, com reprovações, busca textual e classificação por título, AFL Code, progresso, status ou atualização.
 - **Tabela paginada** com 10, 15, 25 ou 50 checklists por página e cabeçalhos ordenáveis.
+- **Exportação ao concluir**: gera um ZIP (ou partes ZIP de até 40 MB para exportações grandes) com todos os anexos, `resumo.csv` e `checklist.json`, salvo no Drive, com uma **página externa de download** e link compartilhável.
 - **Aprovação e reprovação** de cada item; a reprovação exige um motivo.
 - **Progresso visual** com contagem de aprovados, reprovados e pendentes.
 - **Conclusão** somente quando todos os itens foram avaliados, com opção de reabrir.
-- **Anexos por item**: fotos, vídeos e arquivos armazenados no Google Drive, com upload por seletor ou **drag and drop**, pré-visualização de fotos com navegação anterior/próxima (botões e setas do teclado), abertura, remoção e barra de progresso.
+- **Anexos por item e anexos gerais do checklist**: fotos, vídeos e arquivos armazenados no Google Drive, com upload por seletor ou **drag and drop**, pré-visualização de fotos com navegação, abertura, remoção e barra de progresso.
 - **Histórico de auditoria** de todas as ações, incluindo uploads e remoções de anexos, com autor, data e detalhes.
 - **Exportação do histórico em CSV**.
 - **Modo demonstração** no desenvolvimento local, usando `localStorage`.
@@ -151,7 +152,8 @@ Sem essas variáveis, o Vite local usa o modo demonstração.
 | `TemplateItems` | `id`, `templateId`, `section`, `title`, `description`, `required`, `order` |
 | `Checklists` | `id`, `templateId`, `templateName`, `title`, `aflCode`, `oc`, `siteId`, `assignee`, `notes`, `status`, `createdAt`, `updatedAt`, `completedAt` |
 | `ChecklistItems` | `id`, `checklistId`, `templateItemId`, `section`, `title`, `description`, `required`, `order`, `status`, `reason`, `reviewedBy`, `reviewedAt` |
-| `Attachments` | `id`, `checklistId`, `itemId`, `fileName`, `mimeType`, `size`, `driveFileId`, `driveUrl`, `kind`, `createdAt`, `uploadedBy` |
+| `Attachments` | `id`, `checklistId`, `itemId` (vazio para anexos gerais), `fileName`, `mimeType`, `size`, `driveFileId`, `driveUrl`, `kind`, `createdAt`, `uploadedBy` |
+| `Exports` | `token`, `checklistId`, `checklistTitle`, `fileName`, `driveFileId`, `driveUrl`, `downloadUrl`, `size`, `attachmentCount`, `itemCount`, `createdAt`, `summary` (JSON), `mode`, `partCount`, `parts` (JSON), `manifestFileId`, `exportFolderId` |
 | `History` | `id`, `timestamp`, `actor`, `action`, `entityType`, `entityId`, `entityName`, `details` (JSON) |
 
 Status de checklist: `em_andamento` ou `concluido`.
@@ -161,10 +163,17 @@ Status de item: `pendente`, `aprovado` ou `reprovado`.
 
 - Ao criar um checklist, os itens são **copiados** do template. Editar ou excluir o template depois **não altera** checklists existentes.
 - Planilhas já existentes recebem automaticamente as colunas novas (`aflCode`, `oc`, `siteId`) na primeira requisição; os registros antigos ficam com esses campos vazios.
-- Anexos são armazenados no Google Drive, na pasta **AFL Docs Checklist - Anexos**, com uma subpasta por checklist nomeada como **AFL Code - OC - Site ID - Nome do template** e uma subpasta por item (`01 - Título do item`).
-- Anexos enviados antes dessa organização permanecem na pasta do checklist; novos uploads são gravados na subpasta do item. A planilha guarda apenas os metadados.
+- Anexos são armazenados no Google Drive, na pasta **AFL Docs Checklist - Anexos**, com uma subpasta por checklist nomeada como **AFL Code - OC - Site ID - Nome do template**, uma subpasta por item (`01 - Título do item`) e uma subpasta **00 - Anexos do checklist** para arquivos gerais.
+- Anexos gerais são gravados com `itemId` vazio e aparecem na seção **Anexos do checklist**, separados dos anexos de cada item.
+- Anexos enviados antes dessa organização permanecem na pasta do checklist; novos uploads são gravados na subpasta do item.
+- Ao exportar um checklist concluído, o ZIP é salvo na subpasta **Exportacoes** do checklist. Exportações de até 40 MB geram um único ZIP; acima disso, são divididas em partes ZIP de até 40 MB, somando no máximo **700 MB** de anexos.
+- Cada exportação gera um arquivo/parte com data/hora, preservando links anteriores.
+- O ZIP é compartilhado como **qualquer pessoa com o link** (com fallback para domínio), para que o link externo funcione fora da organização. Trate o link como público.
+- Cada exportação gera um token salvo na aba `Exports`, usado pela página externa `#/export/<token>`.
+- A página externa mostra o resumo do checklist, os itens e os botões de download do ZIP e abertura no Drive. Ela usa o mesmo acesso do Web App; se a implantação exigir login, os visitantes precisarão de uma conta Google.
+- A exportação inclui os anexos dos itens, os anexos gerais do checklist na pasta `00 - Anexos do checklist`, `resumo.csv` e `checklist.json`. O limite é de **700 MB** de anexos por exportação, em partes de até 40 MB. A planilha guarda apenas os metadados.
 - Fotos usam uma miniatura comprimida de até 160 px na listagem de anexos; a imagem original é carregada apenas no preview.
-- Cada arquivo pode ter no máximo **20 MB**. Fotos usam a miniatura do Drive, vídeos usam o player de pré-visualização do Drive e os demais arquivos abrem pelo link.
+- Cada anexo de item pode ter no máximo **20 MB**; cada anexo geral do checklist pode ter no máximo **40 MB**. Fotos usam a miniatura do Drive, vídeos usam o player de pré-visualização do Drive e os demais arquivos abrem pelo link.
 - Os anexos são compartilhados por link com o domínio (quando disponível) ou como “qualquer pessoa com o link” em contas pessoais. Ajuste isso conforme a política de segurança da sua organização.
 - Excluir um checklist ou template remove os registros operacionais, mas **preserva o histórico**.
 - O servidor valida todas as regras: motivo obrigatório na reprovação, avaliação de todos os itens antes da conclusão e bloqueio de edição após conclusão.
@@ -189,6 +198,9 @@ As mesmas ações são usadas internamente pelo `google.script.run` e ficam disp
 | `reviewItem` | `checklistId`, `itemId`, `status`, `reason?` |
 | `uploadAttachment` | `checklistId`, `itemId`, `fileName`, `mimeType`, `size`, `dataBase64` |
 | `deleteAttachment` | `checklistId`, `itemId`, `attachmentId` |
+| `exportChecklist` | `id` |
+| `getExport` | `token` |
+| `getExportPart` | `token`, `part` |
 | `completeChecklist` | `id` |
 | `reopenChecklist` | `id` |
 | `deleteChecklist` | `id` |
@@ -199,7 +211,7 @@ Ações de leitura também aceitam `GET` com query string (úteis para diagnóst
 ### Eventos do histórico
 
 - `template.created`, `template.updated`, `template.deleted`
-- `checklist.created`, `checklist.updated`, `checklist.item_reviewed`, `checklist.attachment_added`, `checklist.attachment_removed`, `checklist.completed`, `checklist.reopened`, `checklist.deleted`
+- `checklist.created`, `checklist.updated`, `checklist.item_reviewed`, `checklist.attachment_added`, `checklist.attachment_removed`, `checklist.completed`, `checklist.exported`, `checklist.reopened`, `checklist.deleted`
 
 O autor é o nome configurado no ícone de usuário no cabeçalho. Ele fica salvo no navegador (`localStorage`) e é enviado em todas as escritas.
 
@@ -231,6 +243,8 @@ O autor é o nome configurado no ícone de usuário no cabeçalho. Ele fica salv
 ## Segurança e limitações
 
 - O acesso é controlado pela implantação do Web App. Use **qualquer pessoa com conta Google** ou **domínio** para não expor a página anonimamente.
+- A página externa de exportação usa o mesmo controle de acesso do Web App. Para downloads sem exigir login, seria necessário configurar uma implantação pública separada, com os devidos cuidados de segurança.
+- Os links de exportação usam tokens aleatórios; sem o token não é possível localizar a página.
 - No build publicado no Apps Script não é necessário definir `VITE_API_URL` nem `VITE_API_TOKEN`; o app usa `google.script.run`. Evite embutir o token no bundle de produção.
 - O nome do autor é declarado pelo próprio usuário no cabeçalho. O histórico registra esse valor, mas não verifica a identidade dele; trate-o como identificação operacional, não como assinatura digital.
 - O Apps Script tem cotas de execução do Google; para uso interno de equipe, o volume típico é tranquilo.
