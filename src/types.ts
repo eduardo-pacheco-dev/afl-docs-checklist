@@ -20,6 +20,21 @@ export interface Template {
   items: TemplateItem[];
 }
 
+export type AttachmentKind = 'image' | 'video' | 'file';
+
+export interface Attachment {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  driveFileId: string;
+  driveUrl: string;
+  kind: AttachmentKind;
+  createdAt: string;
+  uploadedBy: string;
+  dataUrl?: string;
+}
+
 export interface ChecklistItem {
   id: string;
   templateItemId: string;
@@ -32,6 +47,7 @@ export interface ChecklistItem {
   reason: string;
   reviewedBy: string;
   reviewedAt: string;
+  attachments: Attachment[];
 }
 
 export interface Checklist {
@@ -39,6 +55,9 @@ export interface Checklist {
   templateId: string;
   templateName: string;
   title: string;
+  aflCode: string;
+  oc: string;
+  siteId: string;
   assignee: string;
   notes: string;
   status: ChecklistStatus;
@@ -80,6 +99,9 @@ export interface TemplateInput {
 export interface ChecklistInput {
   templateId: string;
   title: string;
+  aflCode?: string;
+  oc?: string;
+  siteId?: string;
   assignee?: string;
   notes?: string;
   actor?: string;
@@ -88,6 +110,9 @@ export interface ChecklistInput {
 export interface ChecklistUpdateInput {
   id: string;
   title: string;
+  aflCode?: string;
+  oc?: string;
+  siteId?: string;
   assignee?: string;
   notes?: string;
   actor?: string;
@@ -98,6 +123,23 @@ export interface ReviewInput {
   itemId: string;
   status: Exclude<ReviewStatus, 'pendente'>;
   reason?: string;
+  actor?: string;
+}
+
+export interface UploadAttachmentInput {
+  checklistId: string;
+  itemId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  dataBase64: string;
+  actor?: string;
+}
+
+export interface DeleteAttachmentInput {
+  checklistId: string;
+  itemId: string;
+  attachmentId: string;
   actor?: string;
 }
 
@@ -112,6 +154,8 @@ export interface ChecklistApi {
   createChecklist(input: ChecklistInput): Promise<Checklist>;
   updateChecklist(input: ChecklistUpdateInput): Promise<Checklist>;
   reviewItem(input: ReviewInput): Promise<Checklist>;
+  uploadAttachment(input: UploadAttachmentInput): Promise<Checklist>;
+  deleteAttachment(input: DeleteAttachmentInput): Promise<Checklist>;
   completeChecklist(id: string, actor?: string): Promise<Checklist>;
   reopenChecklist(id: string, actor?: string): Promise<Checklist>;
   deleteChecklist(id: string, actor?: string): Promise<void>;

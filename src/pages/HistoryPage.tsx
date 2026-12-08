@@ -60,6 +60,10 @@ function actionMeta(entry: HistoryEntry): { label: string; type: TagType } {
       return { label: 'Checklist criado', type: 'purple' };
     case 'checklist.updated':
       return { label: 'Checklist atualizado', type: 'cool-gray' };
+    case 'checklist.attachment_added':
+      return { label: 'Anexo adicionado', type: 'cyan' };
+    case 'checklist.attachment_removed':
+      return { label: 'Anexo removido', type: 'warm-gray' };
     case 'checklist.completed':
       return { label: 'Checklist concluído', type: 'green' };
     case 'checklist.reopened':
@@ -83,14 +87,39 @@ function describe(entry: HistoryEntry): string {
       }
       return `${itemTitle}${section} aprovado.`;
     }
-    case 'checklist.created':
+    case 'checklist.created': {
+      const identification = [
+        details.aflCode ? `AFL Code: ${String(details.aflCode)}` : '',
+        details.oc ? `OC: ${String(details.oc)}` : '',
+        details.siteId ? `Site ID: ${String(details.siteId)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
       return `Gerado a partir do template "${String(details.templateName || '—')}" com ${String(
         details.itemCount ?? '—',
-      )} itens.`;
-    case 'checklist.updated':
-      return `Título, responsável ou observações atualizados${
-        details.assignee ? `. Responsável: ${String(details.assignee)}` : '.'
-      }`;
+      )} itens.${identification ? ` ${identification}.` : ''}`;
+    }
+    case 'checklist.updated': {
+      const identification = [
+        details.aflCode ? `AFL Code: ${String(details.aflCode)}` : '',
+        details.oc ? `OC: ${String(details.oc)}` : '',
+        details.siteId ? `Site ID: ${String(details.siteId)}` : '',
+        details.assignee ? `Responsável: ${String(details.assignee)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return identification
+        ? `Dados do checklist atualizados. ${identification}.`
+        : 'Dados do checklist atualizados.';
+    }
+    case 'checklist.attachment_added':
+      return `Anexo "${String(details.fileName || 'arquivo')}" adicionado ao item "${String(
+        details.itemTitle || '—',
+      )}".`;
+    case 'checklist.attachment_removed':
+      return `Anexo "${String(details.fileName || 'arquivo')}" removido do item "${String(
+        details.itemTitle || '—',
+      )}".`;
     case 'checklist.completed':
       return `Resultado final: ${String(details.approved ?? 0)} aprovados e ${String(
         details.rejected ?? 0,

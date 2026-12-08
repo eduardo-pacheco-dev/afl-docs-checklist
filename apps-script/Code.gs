@@ -9,15 +9,19 @@
  * Depois crie uma nova versão da implantação do Web App.
  */
 
-var VERSION = '1.2.0';
+var VERSION = '1.4.1';
 
 var SHEETS = {
   templates: 'Templates',
   templateItems: 'TemplateItems',
   checklists: 'Checklists',
   checklistItems: 'ChecklistItems',
+  attachments: 'Attachments',
   history: 'History',
 };
+
+var MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+var ATTACHMENTS_FOLDER_NAME = 'AFL Docs Checklist - Anexos';
 
 var HEADERS = {
   Templates: ['id', 'name', 'description', 'category', 'createdAt', 'updatedAt'],
@@ -27,6 +31,9 @@ var HEADERS = {
     'templateId',
     'templateName',
     'title',
+    'aflCode',
+    'oc',
+    'siteId',
     'assignee',
     'notes',
     'status',
@@ -47,6 +54,19 @@ var HEADERS = {
     'reason',
     'reviewedBy',
     'reviewedAt',
+  ],
+  Attachments: [
+    'id',
+    'checklistId',
+    'itemId',
+    'fileName',
+    'mimeType',
+    'size',
+    'driveFileId',
+    'driveUrl',
+    'kind',
+    'createdAt',
+    'uploadedBy',
   ],
   History: ['id', 'timestamp', 'actor', 'action', 'entityType', 'entityId', 'entityName', 'details'],
 };
@@ -182,6 +202,10 @@ function handleAction(payload) {
       return updateChecklist(payload);
     case 'reviewItem':
       return reviewItem(payload);
+    case 'uploadAttachment':
+      return uploadAttachment(payload);
+    case 'deleteAttachment':
+      return deleteAttachment(payload);
     case 'completeChecklist':
       return completeChecklist(payload);
     case 'reopenChecklist':
@@ -224,7 +248,26 @@ function checkToken(token) {
 function setup() {
   ensureSetup();
   var spreadsheet = getSpreadsheet();
-  var result = 'Planilha preparada: ' + spreadsheet.getName() + ' — ' + spreadsheet.getUrl();
+  var attachmentsFolder = getAttachmentsRootFolder();
+  var result =
+    'Planilha preparada: ' +
+    spreadsheet.getName() +
+    ' — ' +
+    spreadsheet.getUrl() +
+    ' | Pasta de anexos: ' +
+    attachmentsFolder.getName() +
+    ' — ' +
+    attachmentsFolder.getUrl();
+  Logger.log(result);
+  return result;
+}
+
+/**
+ * Execute no editor para autorizar o acesso ao Google Drive dos anexos.
+ */
+function authorizeDrive() {
+  var folder = getAttachmentsRootFolder();
+  var result = 'Pasta de anexos pronta: ' + folder.getName() + ' — ' + folder.getUrl();
   Logger.log(result);
   return result;
 }
@@ -301,6 +344,33 @@ function ensureSheet(name, headers) {
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.setFrozenRows(1);
+  }
+
+  // Migração aditiva: planilhas antigas recebem as colunas novas no final.
+  var lastColumn = sheet.getLastColumn();
+  var currentHeaders =
+    lastColumn > 0
+      ? sheet
+          .getRange(1, 1, 1, lastColumn)
+          .getValues()[0]
+          .map(function (header) {
+            return String(header);
+          })
+      : [];
+  var missingHeaders = headers.filter(function (header) {
+    return currentHeaders.indexOf(header) === -1;
+  });
+
+  if (missingHeaders.length > 0) {
+    var startColumn = currentHeaders.length + 1;
+    sheet.getRange(1, startColumn, 1, missingHeaders.length).setValues([missingHeaders]);
+    sheet
+      .getRange(1, startColumn, 1, missingHeaders.length)
+      .setFontWeight('bold')
+      .setBackground('#f4f4f4')
+      .setFontFamily('IBM Plex Sans')
+      .setFontSize(10);
+    sheet.autoResizeColumns(startColumn, missingHeaders.length);
   }
 
   return sheet;
@@ -563,6 +633,9 @@ function rowToChecklist(row) {
     templateId: toText(row.templateId),
     templateName: toText(row.templateName),
     title: toText(row.title),
+    aflCode: toText(row.aflCode),
+    oc: toText(row.oc),
+    siteId: toText(row.siteId),
     assignee: toText(row.assignee),
     notes: toText(row.notes),
     status: toText(row.status) === 'concluido' ? 'concluido' : 'em_andamento',
@@ -587,6 +660,23 @@ function rowToChecklistItem(row) {
     reason: toText(row.reason),
     reviewedBy: toText(row.reviewedBy),
     reviewedAt: toText(row.reviewedAt),
+    attachments: [],
+  };
+}
+
+function rowToAttachment(row) {
+  var kind = toText(row.kind);
+  if (['image', 'video', 'file'].indexOf(kind) === -1) kind = 'file';
+  return {
+    id: toText(row.id),
+    fileName: toText(row.fileName),
+    mimeType: toText(row.mimeType) || 'application/octet-stream',
+    size: toNumber(row.size, 0),
+    driveFileId: toText(row.driveFileId),
+    driveUrl: toText(row.driveUrl),
+    kind: kind,
+    createdAt: toText(row.createdAt),
+    uploadedBy: toText(row.uploadedBy),
   };
 }
 
@@ -619,6 +709,10 @@ function sortByUpdatedDesc(a, b) {
 
 function sortByTimestampDesc(a, b) {
   return String(b.timestamp).localeCompare(String(a.timestamp));
+}
+
+function sortByCreatedDesc(a, b) {
+  return String(b.createdAt).localeCompare(String(a.createdAt));
 }
 
 /* ------------------------------------------------------------------ */
@@ -760,6 +854,7 @@ function deleteTemplate(payload) {
 
 function listChecklists() {
   var checklistItems = readObjects(SHEETS.checklistItems);
+  var attachmentRows = readObjects(SHEETS.attachments);
   return readObjects(SHEETS.checklists)
     .map(rowToChecklist)
     .map(function (checklist) {
@@ -768,6 +863,15 @@ function listChecklists() {
           return toText(item.checklistId) === checklist.id;
         })
         .map(rowToChecklistItem)
+        .map(function (item) {
+          item.attachments = attachmentRows
+            .filter(function (attachment) {
+              return toText(attachment.checklistId) === checklist.id && toText(attachment.itemId) === item.id;
+            })
+            .map(rowToAttachment)
+            .sort(sortByCreatedDesc);
+          return item;
+        })
         .sort(sortByOrder);
       return checklist;
     })
@@ -782,11 +886,24 @@ function getChecklistById(id) {
   if (!row) return null;
 
   var checklist = rowToChecklist(row);
+  var attachmentRows = readObjects(SHEETS.attachments).filter(function (attachment) {
+    return toText(attachment.checklistId) === id;
+  });
+
   checklist.items = readObjects(SHEETS.checklistItems)
     .filter(function (item) {
       return toText(item.checklistId) === id;
     })
     .map(rowToChecklistItem)
+    .map(function (item) {
+      item.attachments = attachmentRows
+        .filter(function (attachment) {
+          return toText(attachment.itemId) === item.id;
+        })
+        .map(rowToAttachment)
+        .sort(sortByCreatedDesc);
+      return item;
+    })
     .sort(sortByOrder);
   return checklist;
 }
@@ -809,6 +926,9 @@ function createChecklist(payload) {
       templateId: template.id,
       templateName: template.name,
       title: title,
+      aflCode: toText(payload.aflCode),
+      oc: toText(payload.oc),
+      siteId: toText(payload.siteId),
       assignee: toText(payload.assignee),
       notes: toText(payload.notes),
       status: 'em_andamento',
@@ -837,6 +957,9 @@ function createChecklist(payload) {
     logHistory(actor, 'checklist.created', 'checklist', id, title, {
       templateName: template.name,
       itemCount: template.items.length,
+      aflCode: toText(payload.aflCode),
+      oc: toText(payload.oc),
+      siteId: toText(payload.siteId),
     });
 
     return getChecklistById(id);
@@ -854,6 +977,9 @@ function updateChecklist(payload) {
 
     updateRecord(SHEETS.checklists, id, {
       title: title,
+      aflCode: toText(payload.aflCode),
+      oc: toText(payload.oc),
+      siteId: toText(payload.siteId),
       assignee: toText(payload.assignee),
       notes: toText(payload.notes),
       updatedAt: nowIso(),
@@ -861,6 +987,9 @@ function updateChecklist(payload) {
 
     logHistory(actorName(payload.actor), 'checklist.updated', 'checklist', id, title, {
       assignee: toText(payload.assignee),
+      aflCode: toText(payload.aflCode),
+      oc: toText(payload.oc),
+      siteId: toText(payload.siteId),
     });
 
     return getChecklistById(id);
@@ -913,6 +1042,209 @@ function reviewItem(payload) {
     return getChecklistById(checklistId);
   });
 }
+
+function uploadAttachment(payload) {
+  var checklistId = toText(payload.checklistId);
+  var itemId = toText(payload.itemId);
+  var checklist = getChecklistById(checklistId);
+  if (!checklist) throw new Error('Checklist não encontrado.');
+
+  var item = checklist.items.filter(function (entry) {
+    return entry.id === itemId;
+  })[0];
+  if (!item) throw new Error('Item não encontrado.');
+
+  var base64 = String(payload.dataBase64 || '');
+  var commaIndex = base64.indexOf(',');
+  if (commaIndex !== -1) base64 = base64.slice(commaIndex + 1);
+  if (!base64) throw new Error('Arquivo vazio ou inválido.');
+
+  var declaredSize = toNumber(payload.size, 0);
+  if (declaredSize > MAX_ATTACHMENT_BYTES) {
+    throw new Error('Cada arquivo pode ter no máximo 20 MB.');
+  }
+
+  var bytes;
+  try {
+    bytes = Utilities.base64Decode(base64);
+  } catch (error) {
+    throw new Error('Não foi possível decodificar o arquivo enviado.');
+  }
+  if (bytes.length === 0) throw new Error('Arquivo vazio ou inválido.');
+  if (bytes.length > MAX_ATTACHMENT_BYTES) {
+    throw new Error('Cada arquivo pode ter no máximo 20 MB.');
+  }
+
+  var fileName = sanitizeFileName(payload.fileName);
+  var mimeType = toText(payload.mimeType) || 'application/octet-stream';
+  var kind = attachmentKind(mimeType);
+  var actor = actorName(payload.actor);
+  var now = nowIso();
+  var folder;
+  try {
+    folder = getChecklistAttachmentFolder(checklist);
+  } catch (error) {
+    throw driveAccessError(error);
+  }
+
+  var file;
+  try {
+    file = folder.createFile(Utilities.newBlob(bytes, mimeType, fileName));
+    shareAttachment(file);
+  } catch (error) {
+    throw driveAccessError(error);
+  }
+
+  var attachment = {
+    id: uid(),
+    checklistId: checklistId,
+    itemId: itemId,
+    fileName: fileName,
+    mimeType: mimeType,
+    size: bytes.length,
+    driveFileId: file.getId(),
+    driveUrl: file.getUrl(),
+    kind: kind,
+    createdAt: now,
+    uploadedBy: actor,
+  };
+
+  try {
+    withLock(function () {
+      appendRecord(SHEETS.attachments, attachment);
+      updateRecord(SHEETS.checklists, checklistId, { updatedAt: now });
+      logHistory(actor, 'checklist.attachment_added', 'checklist', checklistId, checklist.title, {
+        itemTitle: item.title,
+        fileName: fileName,
+        kind: kind,
+        size: bytes.length,
+      });
+    });
+  } catch (error) {
+    try {
+      file.setTrashed(true);
+    } catch (ignored) {
+      // O arquivo pode ficar órfão no Drive se a limpeza também falhar.
+    }
+    throw error;
+  }
+
+  return getChecklistById(checklistId);
+}
+
+function deleteAttachment(payload) {
+  var checklistId = toText(payload.checklistId);
+  var itemId = toText(payload.itemId);
+  var attachmentId = toText(payload.attachmentId);
+  var checklist = getChecklistById(checklistId);
+  if (!checklist) throw new Error('Checklist não encontrado.');
+
+  var item = checklist.items.filter(function (entry) {
+    return entry.id === itemId;
+  })[0];
+  if (!item) throw new Error('Item não encontrado.');
+
+  var attachment = item.attachments.filter(function (entry) {
+    return entry.id === attachmentId;
+  })[0];
+  if (!attachment) throw new Error('Anexo não encontrado.');
+
+  if (attachment.driveFileId) {
+    try {
+      DriveApp.getFileById(attachment.driveFileId).setTrashed(true);
+    } catch (error) {
+      Logger.log('Não foi possível mover o anexo para a lixeira: ' + errorMessage(error));
+    }
+  }
+
+  withLock(function () {
+    deleteWhere(SHEETS.attachments, function (row) {
+      return toText(row.id) === attachmentId;
+    });
+    updateRecord(SHEETS.checklists, checklistId, { updatedAt: nowIso() });
+    logHistory(actorName(payload.actor), 'checklist.attachment_removed', 'checklist', checklistId, checklist.title, {
+      itemTitle: item.title,
+      fileName: attachment.fileName,
+      kind: attachment.kind,
+    });
+  });
+
+  return getChecklistById(checklistId);
+}
+
+function sanitizeFileName(value) {
+  var name = toText(value)
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/\s+/g, ' ')
+    .slice(0, 180)
+    .trim();
+  return name || 'arquivo';
+}
+
+function attachmentKind(mimeType) {
+  if (mimeType.indexOf('image/') === 0) return 'image';
+  if (mimeType.indexOf('video/') === 0) return 'video';
+  return 'file';
+}
+
+function driveAccessError(error) {
+  var message = errorMessage(error);
+  if (/permission|permissão|authorization|autoriza|scope|driveapp/i.test(message)) {
+    return new Error(
+      'O Apps Script ainda não tem permissão para acessar o Google Drive. ' +
+        'No editor do Apps Script, execute authorizeDrive() (ou setup()), aceite a permissão do Drive ' +
+        'e publique uma nova versão da implantação. Detalhe: ' +
+        message,
+    );
+  }
+  return error;
+}
+
+function getAttachmentsRootFolder() {
+  var properties = PropertiesService.getScriptProperties();
+  var folderId = properties.getProperty('ATTACHMENTS_FOLDER_ID');
+
+  if (folderId) {
+    try {
+      return DriveApp.getFolderById(folderId);
+    } catch (error) {
+      Logger.log('Pasta de anexos não encontrada; criando outra. ' + errorMessage(error));
+    }
+  }
+
+  var folders = DriveApp.getFoldersByName(ATTACHMENTS_FOLDER_NAME);
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(ATTACHMENTS_FOLDER_NAME);
+  properties.setProperty('ATTACHMENTS_FOLDER_ID', folder.getId());
+  return folder;
+}
+
+function getChecklistAttachmentFolder(checklist) {
+  var root = getAttachmentsRootFolder();
+  var parts = [];
+  if (checklist.aflCode) parts.push(checklist.aflCode);
+  if (checklist.title) parts.push(checklist.title);
+  if (checklist.id) parts.push(checklist.id.slice(0, 8));
+  var folderName = sanitizeFileName(parts.join(' - ')).slice(0, 120) || 'Checklist';
+
+  var folders = root.getFoldersByName(folderName);
+  if (folders.hasNext()) return folders.next();
+  return root.createFolder(folderName);
+}
+
+function shareAttachment(file) {
+  try {
+    file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+    return;
+  } catch (error) {
+    // Contas pessoais podem não aceitar compartilhamento por domínio.
+  }
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (error) {
+    Logger.log('Não foi possível compartilhar o anexo por link: ' + errorMessage(error));
+  }
+}
+
 
 function completeChecklist(payload) {
   return withLock(function () {
@@ -970,10 +1302,25 @@ function deleteChecklist(payload) {
     var checklist = getChecklistById(id);
     if (!checklist) throw new Error('Checklist não encontrado.');
 
+    checklist.items.forEach(function (item) {
+      (item.attachments || []).forEach(function (attachment) {
+        if (attachment.driveFileId) {
+          try {
+            DriveApp.getFileById(attachment.driveFileId).setTrashed(true);
+          } catch (error) {
+            Logger.log('Não foi possível mover o anexo para a lixeira: ' + errorMessage(error));
+          }
+        }
+      });
+    });
+
     deleteWhere(SHEETS.checklists, function (row) {
       return toText(row.id) === id;
     });
     deleteWhere(SHEETS.checklistItems, function (row) {
+      return toText(row.checklistId) === id;
+    });
+    deleteWhere(SHEETS.attachments, function (row) {
       return toText(row.checklistId) === id;
     });
 

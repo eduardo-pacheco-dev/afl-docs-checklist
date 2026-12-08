@@ -3,10 +3,12 @@ import type {
   ChecklistApi,
   ChecklistInput,
   ChecklistUpdateInput,
+  DeleteAttachmentInput,
   HistoryEntry,
   ReviewInput,
   Template,
   TemplateInput,
+  UploadAttachmentInput,
 } from '../types';
 import type { GoogleScriptApiEnvelope } from '../google-script';
 
@@ -88,6 +90,14 @@ export const gasApi: ChecklistApi = {
 
   async reviewItem(input: ReviewInput) {
     return call<Checklist>('reviewItem', { ...input });
+  },
+
+  async uploadAttachment(input: UploadAttachmentInput) {
+    return call<Checklist>('uploadAttachment', { ...input });
+  },
+
+  async deleteAttachment(input: DeleteAttachmentInput) {
+    return call<Checklist>('deleteAttachment', { ...input });
   },
 
   async completeChecklist(id, actor) {

@@ -12,10 +12,12 @@ import type {
   Checklist,
   ChecklistInput,
   ChecklistUpdateInput,
+  DeleteAttachmentInput,
   HistoryEntry,
   ReviewInput,
   Template,
   TemplateInput,
+  UploadAttachmentInput,
 } from '../types';
 import { useUser } from './UserContext';
 
@@ -34,6 +36,8 @@ interface DataContextValue {
   createChecklist: (input: ChecklistInput) => Promise<Checklist>;
   updateChecklist: (input: ChecklistUpdateInput) => Promise<Checklist>;
   reviewItem: (input: ReviewInput) => Promise<Checklist>;
+  uploadAttachment: (input: UploadAttachmentInput) => Promise<Checklist>;
+  deleteAttachment: (input: DeleteAttachmentInput) => Promise<Checklist>;
   completeChecklist: (id: string) => Promise<Checklist>;
   reopenChecklist: (id: string) => Promise<Checklist>;
   deleteChecklist: (id: string) => Promise<void>;
@@ -148,6 +152,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [actor, refreshHistory],
   );
 
+  const uploadAttachment = useCallback(
+    async (input: UploadAttachmentInput) => {
+      const updated = await api.uploadAttachment({ ...input, actor });
+      setChecklists((current) => sortChecklists(current.map((item) => (item.id === updated.id ? updated : item))));
+      await refreshHistory();
+      return updated;
+    },
+    [actor, refreshHistory],
+  );
+
+  const deleteAttachment = useCallback(
+    async (input: DeleteAttachmentInput) => {
+      const updated = await api.deleteAttachment({ ...input, actor });
+      setChecklists((current) => sortChecklists(current.map((item) => (item.id === updated.id ? updated : item))));
+      await refreshHistory();
+      return updated;
+    },
+    [actor, refreshHistory],
+  );
+
   const completeChecklist = useCallback(
     async (id: string) => {
       const updated = await api.completeChecklist(id, actor);
@@ -196,6 +220,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createChecklist,
       updateChecklist,
       reviewItem,
+      uploadAttachment,
+      deleteAttachment,
       completeChecklist,
       reopenChecklist,
       deleteChecklist,
@@ -216,6 +242,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createChecklist,
       updateChecklist,
       reviewItem,
+      uploadAttachment,
+      deleteAttachment,
       completeChecklist,
       reopenChecklist,
       deleteChecklist,

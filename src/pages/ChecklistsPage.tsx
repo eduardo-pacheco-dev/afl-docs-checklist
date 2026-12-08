@@ -1,16 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
   Button,
+  ContentSwitcher,
   Dropdown,
+  IconSwitch,
   InlineNotification,
   Modal,
   Search,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Tag,
   TextArea,
   TextInput,
@@ -18,11 +14,12 @@ import {
 } from '@carbon/react';
 import {
   Add,
-  ArrowRight,
   Catalog,
   CheckmarkFilled,
+  Dashboard,
+  Grid,
+  List,
   Task,
-  TrashCan,
   WarningAlt,
 } from '@carbon/icons-react';
 import { useNavigate } from 'react-router-dom';
@@ -32,17 +29,63 @@ import { useNotifications } from '../context/NotificationContext';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { ChecklistStatusTag } from '../components/StatusTag';
-import { ReviewBar } from '../components/ReviewBar';
-import { formatDateTime, relativeTime } from '../lib/format';
+import { ChecklistTable } from '../components/checklists/ChecklistTable';
+import { ChecklistCards } from '../components/checklists/ChecklistCards';
+import { ChecklistKanban } from '../components/checklists/ChecklistKanban';
 
-type StatusFilter = 'todos' | 'em_andamento' | 'concluido';
+type StatusFilter = 'todos' | 'em_andamento' | 'concluido' | 'com_reprovacoes';
+type ViewMode = 'table' | 'cards' | 'kanban';
+type SortColumn = 'updated' | 'title' | 'progress' | 'status' | 'aflCode';
+type SortDirection = 'asc' | 'desc';
+
+interface SortState {
+  column: SortColumn;
+  direction: SortDirection;
+}
 
 const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
-  { id: 'todos', label: 'Todos os status' },
+  { id: 'todos', label: 'Todos' },
   { id: 'em_andamento', label: 'Em andamento' },
   { id: 'concluido', label: 'Concluídos' },
+  { id: 'com_reprovacoes', label: 'Com reprovações' },
 ];
+
+const SORT_OPTIONS: {
+  id: string;
+  label: string;
+  column: SortColumn;
+  direction: SortDirection;
+}[] = [
+  { id: 'updated_desc', label: 'Mais recentes', column: 'updated', direction: 'desc' },
+  { id: 'updated_asc', label: 'Mais antigos', column: 'updated', direction: 'asc' },
+  { id: 'title_asc', label: 'Título (A–Z)', column: 'title', direction: 'asc' },
+  { id: 'title_desc', label: 'Título (Z–A)', column: 'title', direction: 'desc' },
+  { id: 'progress_desc', label: 'Maior progresso', column: 'progress', direction: 'desc' },
+  { id: 'progress_asc', label: 'Menor progresso', column: 'progress', direction: 'asc' },
+  { id: 'status_asc', label: 'Status: em andamento primeiro', column: 'status', direction: 'asc' },
+  { id: 'status_desc', label: 'Status: concluídos primeiro', column: 'status', direction: 'desc' },
+  { id: 'aflCode_asc', label: 'AFL Code (A–Z)', column: 'aflCode', direction: 'asc' },
+  { id: 'aflCode_desc', label: 'AFL Code (Z–A)', column: 'aflCode', direction: 'desc' },
+];
+
+const VIEW_OPTIONS: { id: ViewMode; label: string; icon: typeof List }[] = [
+  { id: 'table', label: 'Tabela', icon: List },
+  { id: 'cards', label: 'Cartões', icon: Grid },
+  { id: 'kanban', label: 'Quadro', icon: Dashboard },
+];
+
+const VIEW_STORAGE_KEY = 'afl-docs-checklist:view-mode';
+
+function getInitialView(): ViewMode {
+  try {
+    const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
+    if (saved === 'table' || saved === 'cards' || saved === 'kanban') return saved;
+  } catch {
+    // Sem localStorage: mantém a visualização padrão.
+  }
+  if (window.matchMedia('(max-width: 42rem)').matches) return 'cards';
+  return 'table';
+}
 
 export function ChecklistsPage() {
   const navigate = useNavigate();
@@ -51,9 +94,14 @@ export function ChecklistsPage() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
+  const [sort, setSort] = useState<SortState>({ column: 'updated', direction: 'desc' });
+  const [view, setView] = useState<ViewMode>(getInitialView);
   const [newOpen, setNewOpen] = useState(false);
   const [template, setTemplate] = useState<Template | null>(null);
   const [title, setTitle] = useState('');
+  const [aflCode, setAflCode] = useState('');
+  const [oc, setOc] = useState('');
+  const [siteId, setSiteId] = useState('');
   const [assignee, setAssignee] = useState('');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -73,21 +121,88 @@ export function ChecklistsPage() {
 
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase('pt-BR');
-    return checklists.filter((checklist) => {
-      const matchesStatus = statusFilter === 'todos' || checklist.status === statusFilter;
+    const result = checklists.filter((checklist) => {
+      const matchesStatus =
+        statusFilter === 'todos' ||
+        (statusFilter === 'com_reprovacoes'
+          ? checklist.items.some((item) => item.status === 'reprovado')
+          : checklist.status === statusFilter);
       const matchesSearch =
         !term ||
-        [checklist.title, checklist.assignee, checklist.templateName].some((value) =>
+        [checklist.title, checklist.assignee, checklist.templateName, checklist.aflCode, checklist.oc, checklist.siteId].some((value) =>
           value.toLocaleLowerCase('pt-BR').includes(term),
         );
       return matchesStatus && matchesSearch;
     });
-  }, [checklists, search, statusFilter]);
+
+    const progress = (checklist: Checklist) => {
+      if (checklist.items.length === 0) return 0;
+      const reviewed = checklist.items.filter((item) => item.status !== 'pendente').length;
+      return reviewed / checklist.items.length;
+    };
+
+    return [...result].sort((a, b) => {
+      let comparison = 0;
+
+      switch (sort.column) {
+        case 'title':
+          comparison = a.title.localeCompare(b.title, 'pt-BR');
+          break;
+        case 'aflCode':
+          comparison = (a.aflCode || '').localeCompare(b.aflCode || '', 'pt-BR');
+          break;
+        case 'progress':
+          comparison = progress(a) - progress(b);
+          break;
+        case 'status':
+          comparison =
+            (a.status === 'em_andamento' ? 0 : 1) - (b.status === 'em_andamento' ? 0 : 1);
+          break;
+        case 'updated':
+        default:
+          comparison = a.updatedAt.localeCompare(b.updatedAt);
+          break;
+      }
+
+      if (comparison !== 0) {
+        return sort.direction === 'asc' ? comparison : -comparison;
+      }
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+  }, [checklists, search, statusFilter, sort]);
+
+  const selectedSort =
+    SORT_OPTIONS.find(
+      (option) => option.column === sort.column && option.direction === sort.direction,
+    ) ?? SORT_OPTIONS[0];
+
+  const changeTableSort = (column: SortColumn) => {
+    setSort((current) => {
+      if (current.column === column) {
+        return { column, direction: current.direction === 'asc' ? 'desc' : 'asc' };
+      }
+      const direction: SortDirection =
+        column === 'updated' || column === 'progress' ? 'desc' : 'asc';
+      return { column, direction };
+    });
+  };
+
+  const changeView = (next: ViewMode) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // Preferência de visualização é opcional.
+    }
+  };
 
   const openNewModal = () => {
     const first = templates[0] ?? null;
     setTemplate(first);
     setTitle('');
+    setAflCode('');
+    setOc('');
+    setSiteId('');
     setAssignee('');
     setNotes('');
     setFormError(null);
@@ -117,6 +232,9 @@ export function ChecklistsPage() {
       const created = await createChecklist({
         templateId: template.id,
         title,
+        aflCode,
+        oc,
+        siteId,
         assignee,
         notes,
       });
@@ -226,107 +344,70 @@ export function ChecklistsPage() {
             <Search
               size="lg"
               labelText="Buscar checklists"
-              placeholder="Buscar por título, responsável ou template"
+              placeholder="Buscar por título, AFL Code, OC, Site ID ou responsável"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               className="toolbar-search"
             />
-            <Dropdown
-              id="status-filter"
-              titleText=""
-              label="Filtrar por status"
-              size="lg"
-              items={STATUS_FILTERS}
-              itemToString={(item) => item?.label ?? ''}
-              selectedItem={STATUS_FILTERS.find((item) => item.id === statusFilter) ?? STATUS_FILTERS[0]}
-              onChange={({ selectedItem }) => setStatusFilter(selectedItem?.id ?? 'todos')}
-              className="toolbar-filter"
-            />
+            <div className="toolbar-filter-pair">
+              <Dropdown
+                id="status-filter"
+                titleText=""
+                label="Filtrar checklists"
+                size="lg"
+                items={STATUS_FILTERS}
+                itemToString={(item) => item?.label ?? ''}
+                selectedItem={STATUS_FILTERS.find((item) => item.id === statusFilter) ?? STATUS_FILTERS[0]}
+                onChange={({ selectedItem }) => setStatusFilter(selectedItem?.id ?? 'todos')}
+                className="toolbar-filter"
+              />
+              <Dropdown
+                id="sort-filter"
+                titleText=""
+                label="Classificar checklists"
+                size="lg"
+                items={SORT_OPTIONS}
+                itemToString={(item) => item?.label ?? ''}
+                selectedItem={selectedSort}
+                onChange={({ selectedItem }) => {
+                  if (selectedItem) {
+                    setSort({ column: selectedItem.column, direction: selectedItem.direction });
+                  }
+                }}
+                className="toolbar-filter"
+              />
+            </div>
             <Button kind="ghost" size="lg" onClick={() => void refreshAll()} disabled={refreshing}>
               {refreshing ? 'Atualizando…' : 'Atualizar'}
             </Button>
           </div>
 
-          <Table size="lg" useZebraStyles aria-label="Checklists">
-            <TableHead>
-              <TableRow>
-                <TableHeader>Checklist</TableHeader>
-                <TableHeader>Responsável</TableHeader>
-                <TableHeader>Avaliação</TableHeader>
-                <TableHeader>Status</TableHeader>
-                <TableHeader>Atualizado</TableHeader>
-                <TableHeader>Ações</TableHeader>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {filtered.map((checklist) => {
-                const rejected = checklist.items.filter((item) => item.status === 'reprovado').length;
+          <div className="view-bar">
+            <p className="view-count">
+              {filtered.length} {filtered.length === 1 ? 'checklist' : 'checklists'}
+            </p>
+            <ContentSwitcher
+              aria-label="Modo de visualização"
+              className="view-switcher"
+              size="sm"
+              selectedIndex={VIEW_OPTIONS.findIndex((option) => option.id === view)}
+              onChange={({ index }) => {
+                const next = VIEW_OPTIONS[index ?? 0];
+                if (next) changeView(next.id);
+              }}
+            >
+              {VIEW_OPTIONS.map((option) => {
+                const Icon = option.icon;
                 return (
-                  <TableRow key={checklist.id}>
-                    <TableCell>
-                      <div className="cell-title">
-                        <button
-                          type="button"
-                          className="cell-title-link"
-                          onClick={() => navigate(`/checklists/${checklist.id}`)}
-                        >
-                          {checklist.title}
-                        </button>
-                        <span className="cell-subtitle">{checklist.templateName}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <span className={checklist.assignee ? '' : 'cell-muted'}>{checklist.assignee || 'Sem responsável'}</span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="table-review">
-                        <ReviewBar items={checklist.items} compact />
-                        <div className="table-review-meta">
-                          <span>
-                            {checklist.items.filter((item) => item.status !== 'pendente').length}/{checklist.items.length}{' '}
-                            avaliados
-                          </span>
-                          {rejected > 0 && (
-                            <Tag type="red" size="sm">
-                              {rejected} reprovado{rejected > 1 ? 's' : ''}
-                            </Tag>
-                          )}
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <ChecklistStatusTag status={checklist.status} />
-                    </TableCell>
-                    <TableCell>
-                      <span title={formatDateTime(checklist.updatedAt)}>{relativeTime(checklist.updatedAt)}</span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="row-actions">
-                        <Button
-                          kind="ghost"
-                          size="sm"
-                          renderIcon={ArrowRight}
-                          onClick={() => navigate(`/checklists/${checklist.id}`)}
-                        >
-                          Abrir
-                        </Button>
-                        <Button
-                          kind="ghost"
-                          size="sm"
-                          hasIconOnly
-                          renderIcon={TrashCan}
-                          iconDescription="Excluir checklist"
-                          onClick={() => setToDelete(checklist)}
-                        />
-                      </div>
-                    </TableCell>
-                  </TableRow>
+                  <IconSwitch key={option.id} name={option.id} text={option.label}>
+                    <Icon size={16} />
+                  </IconSwitch>
                 );
               })}
-            </TableBody>
-          </Table>
+            </ContentSwitcher>
+          </div>
 
-          {filtered.length === 0 && (
+          {filtered.length === 0 ? (
             <div className="table-empty">
               <p>Nenhum checklist encontrado com os filtros atuais.</p>
               <Button
@@ -340,6 +421,26 @@ export function ChecklistsPage() {
                 Limpar filtros
               </Button>
             </div>
+          ) : view === 'table' ? (
+            <ChecklistTable
+              checklists={filtered}
+              sort={sort}
+              onSort={changeTableSort}
+              onOpen={(checklist) => navigate(`/checklists/${checklist.id}`)}
+              onDelete={setToDelete}
+            />
+          ) : view === 'cards' ? (
+            <ChecklistCards
+              checklists={filtered}
+              onOpen={(checklist) => navigate(`/checklists/${checklist.id}`)}
+              onDelete={setToDelete}
+            />
+          ) : (
+            <ChecklistKanban
+              checklists={filtered}
+              onOpen={(checklist) => navigate(`/checklists/${checklist.id}`)}
+              onDelete={setToDelete}
+            />
           )}
         </section>
       )}
@@ -382,6 +483,32 @@ export function ChecklistsPage() {
             maxLength={160}
             onChange={(event) => setTitle(event.target.value)}
           />
+          <div className="form-grid-three">
+            <TextInput
+              id="checklist-afl-code"
+              labelText="AFL Code"
+              placeholder="Ex.: AFL-2026-001"
+              value={aflCode}
+              maxLength={80}
+              onChange={(event) => setAflCode(event.target.value)}
+            />
+            <TextInput
+              id="checklist-oc"
+              labelText="OC"
+              placeholder="Ex.: OC-118"
+              value={oc}
+              maxLength={80}
+              onChange={(event) => setOc(event.target.value)}
+            />
+            <TextInput
+              id="checklist-site-id"
+              labelText="Site ID"
+              placeholder="Ex.: SITE-SP-01"
+              value={siteId}
+              maxLength={80}
+              onChange={(event) => setSiteId(event.target.value)}
+            />
+          </div>
           <TextInput
             id="checklist-assignee"
             labelText="Responsável (opcional)"

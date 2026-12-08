@@ -28,6 +28,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { EmptyState } from '../components/EmptyState';
 import { ChecklistStatusTag, ReviewStatusTag } from '../components/StatusTag';
 import { ReviewBar } from '../components/ReviewBar';
+import { ChecklistItemAttachments } from '../components/checklists/ChecklistItemAttachments';
 import { formatDateTime } from '../lib/format';
 
 function groupBySection(items: ChecklistItem[]): { section: string; items: ChecklistItem[] }[] {
@@ -68,6 +69,9 @@ export function ChecklistDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState('');
+  const [editAflCode, setEditAflCode] = useState('');
+  const [editOc, setEditOc] = useState('');
+  const [editSiteId, setEditSiteId] = useState('');
   const [editAssignee, setEditAssignee] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editSaving, setEditSaving] = useState(false);
@@ -128,6 +132,9 @@ export function ChecklistDetailPage() {
 
   const openEdit = () => {
     setEditTitle(checklist.title);
+    setEditAflCode(checklist.aflCode);
+    setEditOc(checklist.oc);
+    setEditSiteId(checklist.siteId);
     setEditAssignee(checklist.assignee);
     setEditNotes(checklist.notes);
     setEditError(null);
@@ -142,6 +149,9 @@ export function ChecklistDetailPage() {
       await updateChecklist({
         id: checklist.id,
         title: editTitle,
+        aflCode: editAflCode,
+        oc: editOc,
+        siteId: editSiteId,
         assignee: editAssignee,
         notes: editNotes,
       });
@@ -309,6 +319,18 @@ export function ChecklistDetailPage() {
 
       <dl className="detail-meta">
         <div>
+          <dt>AFL Code</dt>
+          <dd>{checklist.aflCode || 'Não informado'}</dd>
+        </div>
+        <div>
+          <dt>OC</dt>
+          <dd>{checklist.oc || 'Não informado'}</dd>
+        </div>
+        <div>
+          <dt>Site ID</dt>
+          <dd>{checklist.siteId || 'Não informado'}</dd>
+        </div>
+        <div>
           <dt>Responsável</dt>
           <dd>{checklist.assignee || 'Não informado'}</dd>
         </div>
@@ -379,6 +401,8 @@ export function ChecklistDetailPage() {
                             <p>{item.reason}</p>
                           </div>
                         )}
+
+                        <ChecklistItemAttachments checklistId={checklist.id} item={item} />
                       </div>
 
                       {!isComplete && (
@@ -432,7 +456,7 @@ export function ChecklistDetailPage() {
         onRequestClose={() => {
           if (!editSaving) setEditOpen(false);
         }}
-        size="sm"
+        size="md"
       >
         {editError && (
           <InlineNotification
@@ -452,6 +476,29 @@ export function ChecklistDetailPage() {
             maxLength={160}
             onChange={(event) => setEditTitle(event.target.value)}
           />
+          <div className="form-grid-three">
+            <TextInput
+              id="edit-checklist-afl-code"
+              labelText="AFL Code"
+              value={editAflCode}
+              maxLength={80}
+              onChange={(event) => setEditAflCode(event.target.value)}
+            />
+            <TextInput
+              id="edit-checklist-oc"
+              labelText="OC"
+              value={editOc}
+              maxLength={80}
+              onChange={(event) => setEditOc(event.target.value)}
+            />
+            <TextInput
+              id="edit-checklist-site-id"
+              labelText="Site ID"
+              value={editSiteId}
+              maxLength={80}
+              onChange={(event) => setEditSiteId(event.target.value)}
+            />
+          </div>
           <TextInput
             id="edit-checklist-assignee"
             labelText="Responsável"

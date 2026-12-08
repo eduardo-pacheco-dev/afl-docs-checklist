@@ -7,11 +7,16 @@ Aplicação de checklists com templates reutilizáveis, aprovação/reprovação
 ## Funcionalidades
 
 - **Templates de checklist** com nome, categoria, descrição, seções e itens (obrigatórios ou não).
-- **Checklists gerados a partir de templates**, com cópia independente dos itens e edição de título, responsável e observações.
+- **Checklists gerados a partir de templates**, com cópia independente dos itens, edição de título, responsável e observações.
+- **Identificação operacional** do checklist com **AFL Code**, **OC** e **Site ID**, exibida na listagem e no detalhe.
+- **Três modos de visualização**: tabela, cartões e quadro Kanban, com preferência salva no navegador.
+- **Filtros e classificação**: por status, com reprovações, busca textual e classificação por título, AFL Code, progresso, status ou atualização.
+- **Tabela paginada** com 10, 15, 25 ou 50 checklists por página e cabeçalhos ordenáveis.
 - **Aprovação e reprovação** de cada item; a reprovação exige um motivo.
 - **Progresso visual** com contagem de aprovados, reprovados e pendentes.
 - **Conclusão** somente quando todos os itens foram avaliados, com opção de reabrir.
-- **Histórico de auditoria** de todas as ações, com autor, data, entidade e detalhes (incluindo motivos de reprovação).
+- **Anexos por item**: fotos, vídeos e arquivos armazenados no Google Drive, com pré-visualização, abertura, remoção e barra de progresso do upload.
+- **Histórico de auditoria** de todas as ações, incluindo uploads e remoções de anexos, com autor, data e detalhes.
 - **Exportação do histórico em CSV**.
 - **Modo demonstração** no desenvolvimento local, usando `localStorage`.
 
@@ -60,7 +65,7 @@ Você pode usar um script **vinculado** a uma planilha (Extensões → Apps Scri
 - **Independente sem `SPREADSHEET_ID`:** o script cria automaticamente uma planilha chamada **AFL Docs Checklist — Dados** na conta de quem executa, salva o ID em `SPREADSHEET_ID` e cria todas as abas.
 - **Independente com planilha existente:** copie o ID (trecho entre `/d/` e `/edit` na URL) e defina a propriedade `SPREADSHEET_ID`.
 
-O script cria automaticamente as abas `Templates`, `TemplateItems`, `Checklists`, `ChecklistItems` e `History` na primeira requisição. Se a aba `Templates` estiver vazia, dois templates de exemplo são incluídos uma única vez.
+O script cria automaticamente as abas `Templates`, `TemplateItems`, `Checklists`, `ChecklistItems`, `Attachments` e `History` na primeira requisição. Se a aba `Templates` estiver vazia, dois templates de exemplo são incluídos uma única vez.
 
 ### 2. Gere o frontend e envie tudo com clasp
 
@@ -84,7 +89,9 @@ npm run deploy:gas   # build:gas + clasp push
 
 ### 3. Autorize e prepare a planilha
 
-Abra o projeto no editor do Apps Script e execute a função `setup()` uma vez. Isso autoriza o escopo de planilhas, cria a planilha automaticamente se necessário, cria as abas e insere os templates de exemplo. O ID fica salvo em `SPREADSHEET_ID`; o link da planilha aparece no log de execução e no `?action=health`.
+Abra o projeto no editor do Apps Script e execute a função `setup()` uma vez. Isso autoriza os escopos de planilhas e Drive, cria a planilha automaticamente se necessário, cria as abas e insere os templates de exemplo. O ID fica salvo em `SPREADSHEET_ID`; o link da planilha aparece no log de execução e no `?action=health`.
+
+> Se você já tinha publicado a versão anterior, rode `setup()` (ou `authorizeDrive()`) novamente para autorizar o novo escopo **Drive**, usado pelos anexos. Depois publique uma nova versão da implantação.
 
 ### 4. Implante como Web App
 
@@ -112,6 +119,7 @@ A propriedade `API_TOKEN` é opcional e protege apenas a **API HTTP direta** (`d
 | Propriedade | Obrigatória | Descrição |
 | --- | --- | --- |
 | `SPREADSHEET_ID` | Não | ID da planilha. Se omitido, o script cria uma automaticamente (ou usa a planilha vinculada). |
+| `ATTACHMENTS_FOLDER_ID` | Não | Gerado automaticamente ao criar a pasta de anexos no Drive. |
 | `API_TOKEN` | Não | Protege chamadas HTTP externas/diagnóstico. |
 
 ### Teste de diagnóstico
@@ -141,8 +149,9 @@ Sem essas variáveis, o Vite local usa o modo demonstração.
 | --- | --- |
 | `Templates` | `id`, `name`, `description`, `category`, `createdAt`, `updatedAt` |
 | `TemplateItems` | `id`, `templateId`, `section`, `title`, `description`, `required`, `order` |
-| `Checklists` | `id`, `templateId`, `templateName`, `title`, `assignee`, `notes`, `status`, `createdAt`, `updatedAt`, `completedAt` |
+| `Checklists` | `id`, `templateId`, `templateName`, `title`, `aflCode`, `oc`, `siteId`, `assignee`, `notes`, `status`, `createdAt`, `updatedAt`, `completedAt` |
 | `ChecklistItems` | `id`, `checklistId`, `templateItemId`, `section`, `title`, `description`, `required`, `order`, `status`, `reason`, `reviewedBy`, `reviewedAt` |
+| `Attachments` | `id`, `checklistId`, `itemId`, `fileName`, `mimeType`, `size`, `driveFileId`, `driveUrl`, `kind`, `createdAt`, `uploadedBy` |
 | `History` | `id`, `timestamp`, `actor`, `action`, `entityType`, `entityId`, `entityName`, `details` (JSON) |
 
 Status de checklist: `em_andamento` ou `concluido`.
@@ -151,6 +160,10 @@ Status de item: `pendente`, `aprovado` ou `reprovado`.
 ### Decisões importantes
 
 - Ao criar um checklist, os itens são **copiados** do template. Editar ou excluir o template depois **não altera** checklists existentes.
+- Planilhas já existentes recebem automaticamente as colunas novas (`aflCode`, `oc`, `siteId`) na primeira requisição; os registros antigos ficam com esses campos vazios.
+- Anexos são armazenados no Google Drive, na pasta **AFL Docs Checklist - Anexos**, com uma subpasta por checklist. A planilha guarda apenas os metadados.
+- Cada arquivo pode ter no máximo **20 MB**. Fotos usam a miniatura do Drive, vídeos usam o player de pré-visualização do Drive e os demais arquivos abrem pelo link.
+- Os anexos são compartilhados por link com o domínio (quando disponível) ou como “qualquer pessoa com o link” em contas pessoais. Ajuste isso conforme a política de segurança da sua organização.
 - Excluir um checklist ou template remove os registros operacionais, mas **preserva o histórico**.
 - O servidor valida todas as regras: motivo obrigatório na reprovação, avaliação de todos os itens antes da conclusão e bloqueio de edição após conclusão.
 - As ações de escrita usam `LockService` para evitar condições de corrida entre usuários.
@@ -169,9 +182,11 @@ As mesmas ações são usadas internamente pelo `google.script.run` e ficam disp
 | `deleteTemplate` | `id` |
 | `listChecklists` | — |
 | `getChecklist` | `id` |
-| `createChecklist` | `templateId`, `title`, `assignee`, `notes` |
-| `updateChecklist` | `id`, `title`, `assignee`, `notes` |
+| `createChecklist` | `templateId`, `title`, `aflCode`, `oc`, `siteId`, `assignee`, `notes` |
+| `updateChecklist` | `id`, `title`, `aflCode`, `oc`, `siteId`, `assignee`, `notes` |
 | `reviewItem` | `checklistId`, `itemId`, `status`, `reason?` |
+| `uploadAttachment` | `checklistId`, `itemId`, `fileName`, `mimeType`, `size`, `dataBase64` |
+| `deleteAttachment` | `checklistId`, `itemId`, `attachmentId` |
 | `completeChecklist` | `id` |
 | `reopenChecklist` | `id` |
 | `deleteChecklist` | `id` |
@@ -182,7 +197,7 @@ Ações de leitura também aceitam `GET` com query string (úteis para diagnóst
 ### Eventos do histórico
 
 - `template.created`, `template.updated`, `template.deleted`
-- `checklist.created`, `checklist.updated`, `checklist.item_reviewed`, `checklist.completed`, `checklist.reopened`, `checklist.deleted`
+- `checklist.created`, `checklist.updated`, `checklist.item_reviewed`, `checklist.attachment_added`, `checklist.attachment_removed`, `checklist.completed`, `checklist.reopened`, `checklist.deleted`
 
 O autor é o nome configurado no ícone de usuário no cabeçalho. Ele fica salvo no navegador (`localStorage`) e é enviado em todas as escritas.
 
@@ -199,7 +214,7 @@ O autor é o nome configurado no ícone de usuário no cabeçalho. Ele fica salv
 ├── scripts/
 │   └── build-gas.mjs      # divide o build em Index + partials do Apps Script
 ├── src/
-│   ├── components/        # AppShell, modais, progresso, estados vazios
+│   ├── components/        # AppShell, modais, progresso, visualizações de checklist
 │   ├── context/           # dados, notificações e identidade do usuário
 │   ├── lib/               # clientes google.script.run/HTTP, mock e formatadores
 │   ├── pages/             # checklists, detalhe, templates, editor, histórico
@@ -218,6 +233,8 @@ O autor é o nome configurado no ícone de usuário no cabeçalho. Ele fica salv
 - O nome do autor é declarado pelo próprio usuário no cabeçalho. O histórico registra esse valor, mas não verifica a identidade dele; trate-o como identificação operacional, não como assinatura digital.
 - O Apps Script tem cotas de execução do Google; para uso interno de equipe, o volume típico é tranquilo.
 - O app leva Carbon e fontes embutidos e é dividido em partials para evitar o limite prático do `HtmlService`. O carregamento inicial pode levar alguns segundos em conexões lentas.
+- O escopo `drive` dá acesso aos arquivos que o app cria e gerencia. Mantenha a planilha e a pasta de anexos restritas aos usuários autorizados; o link dos arquivos é compartilhado pelo app.
+- Anexos no modo demonstração ficam no `localStorage` e têm limite de 2 MB por arquivo.
 - Downloads de CSV dependem das permissões do iframe do `HtmlService` no navegador. O restante do app não depende disso.
 
 ## Solução de problemas
@@ -226,6 +243,7 @@ O autor é o nome configurado no ícone de usuário no cabeçalho. Ele fica salv
 | --- | --- |
 | Página em branco ou mensagem “frontend ainda não foi publicado” | Rode `npm run build:gas`, depois `clasp push` e crie nova versão. |
 | “Nenhuma planilha vinculada” | Versão antiga do backend. Rode `clasp push` e crie nova versão da implantação. |
+| “Você não tem permissão para chamar DriveApp…” | O escopo Drive ainda não foi autorizado. Rode `authorizeDrive()` ou `setup()` no editor, aceite a permissão do Google Drive e publique uma nova versão. Confirme também que a implantação executa como **eu (deployer)**. |
 | Planilha não foi criada | Execute `setup()` no editor e autorize o escopo `spreadsheets`. Se houver um `SPREADSHEET_ID` inválido, remova a propriedade e rode `setup()` novamente. |
 | “google.script.run não está disponível” | A página foi aberta fora do Apps Script; use a URL `/exec` ou o modo demonstração local. |
 | Erro de autorização | Execute `setup()` no editor e aceite os escopos. |
