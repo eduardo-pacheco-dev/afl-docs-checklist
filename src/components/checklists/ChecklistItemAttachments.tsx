@@ -1,11 +1,14 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { Button, InlineLoading, Modal, ProgressBar, Tag } from '@carbon/react';
 import {
   Add,
+  ChevronLeft,
+  ChevronRight,
   Document,
   Image,
   Launch,
   TrashCan,
+  Upload,
   Video,
   View,
 } from '@carbon/icons-react';
@@ -93,6 +96,8 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
   const { uploadAttachment, deleteAttachment } = useData();
   const { notify } = useNotifications();
   const inputRef = useRef<HTMLInputElement>(null);
+  const dragCounter = useRef(0);
+  const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState<UploadState | null>(null);
   const [toDelete, setToDelete] = useState<Attachment | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -189,6 +194,43 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
     }
   };
 
+  const hasFiles = (event: DragEvent<HTMLDivElement>) =>
+    Array.from(event.dataTransfer.types).includes('Files');
+
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (uploading) return;
+    dragCounter.current += 1;
+    setDragActive(true);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (!uploading) event.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(event)) return;
+    dragCounter.current = Math.max(0, dragCounter.current - 1);
+    if (dragCounter.current === 0) setDragActive(false);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragCounter.current = 0;
+    setDragActive(false);
+    if (uploading) {
+      notify('info', 'Upload em andamento', 'Aguarde o envio atual terminar antes de soltar novos arquivos.');
+      return;
+    }
+    if (event.dataTransfer.files.length > 0) {
+      void handleFiles(event.dataTransfer.files);
+    }
+  };
+
   const confirmDelete = async () => {
     if (!toDelete) return;
     setDeleting(true);
@@ -220,6 +262,39 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
       (preview.driveFileId ? `https://drive.google.com/file/d/${preview.driveFileId}/preview` : '')
     : '';
 
+  const imageAttachments = attachments.filter((attachment) => attachment.kind === 'image');
+  const currentImageIndex = preview
+    ? imageAttachments.findIndex((attachment) => attachment.id === preview.id)
+    : -1;
+  const showImageNavigation =
+    preview?.kind === 'image' && currentImageIndex >= 0 && imageAttachments.length > 1;
+
+  const goToImage = (offset: number) => {
+    const next = imageAttachments[currentImageIndex + offset];
+    if (next) setPreview(next);
+  };
+
+  useEffect(() => {
+    if (!preview || preview.kind !== 'image' || imageAttachments.length < 2) return;
+    const images = attachments.filter((attachment) => attachment.kind === 'image');
+    const index = images.findIndex((attachment) => attachment.id === preview.id);
+    if (index < 0) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowLeft' && index > 0) {
+        event.preventDefault();
+        setPreview(images[index - 1]);
+      }
+      if (event.key === 'ArrowRight' && index < images.length - 1) {
+        event.preventDefault();
+        setPreview(images[index + 1]);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [preview, attachments]);
+
   let overallPercent = 0;
   if (uploading) {
     const fraction =
@@ -242,7 +317,19 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
     : '';
 
   return (
-    <div className="item-attachments">
+    <div
+      className={`item-attachments${dragActive ? ' item-attachments--dragging' : ''}`}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragActive && (
+        <div className="attachments-drop-overlay" aria-hidden="true">
+          <Upload size={24} />
+          <span>Solte os arquivos para anexar</span>
+        </div>
+      )}
       <div className="attachments-head">
         <div className="attachments-title">
           Anexos
@@ -305,7 +392,7 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
 
       {attachments.length === 0 ? (
         <p className="attachments-hint">
-          Fotos, vídeos ou arquivos. Máximo de 20 MB por arquivo.
+          Arraste e solte arquivos aqui ou use Anexar. Fotos, vídeos ou arquivos de até 20 MB.
         </p>
       ) : (
         <div className="attachment-grid">
@@ -378,11 +465,42 @@ export function ChecklistItemAttachments({ checklistId, item }: ChecklistItemAtt
         className="attachment-preview-modal"
       >
         {preview?.kind === 'image' && previewImageUrl && (
-          <img
-            className="attachment-preview-image"
-            src={previewImageUrl}
-            alt={preview.fileName}
-          />
+          <div className="attachment-preview-stage">
+            {showImageNavigation && (
+              <Button
+                kind="ghost"
+                size="lg"
+                hasIconOnly
+                renderIcon={ChevronLeft}
+                iconDescription="Foto anterior"
+                className="attachment-preview-nav attachment-preview-nav--prev"
+                disabled={currentImageIndex === 0}
+                onClick={() => goToImage(-1)}
+              />
+            )}
+            <img
+              className="attachment-preview-image"
+              src={previewImageUrl}
+              alt={preview.fileName}
+            />
+            {showImageNavigation && (
+              <>
+                <Button
+                  kind="ghost"
+                  size="lg"
+                  hasIconOnly
+                  renderIcon={ChevronRight}
+                  iconDescription="Próxima foto"
+                  className="attachment-preview-nav attachment-preview-nav--next"
+                  disabled={currentImageIndex === imageAttachments.length - 1}
+                  onClick={() => goToImage(1)}
+                />
+                <span className="attachment-preview-counter">
+                  {currentImageIndex + 1} de {imageAttachments.length}
+                </span>
+              </>
+            )}
+          </div>
         )}
         {preview?.kind === 'video' && previewVideoUrl && (
           preview.dataUrl ? (

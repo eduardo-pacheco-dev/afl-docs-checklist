@@ -15,7 +15,7 @@ Aplicação de checklists com templates reutilizáveis, aprovação/reprovação
 - **Aprovação e reprovação** de cada item; a reprovação exige um motivo.
 - **Progresso visual** com contagem de aprovados, reprovados e pendentes.
 - **Conclusão** somente quando todos os itens foram avaliados, com opção de reabrir.
-- **Anexos por item**: fotos, vídeos e arquivos armazenados no Google Drive, com pré-visualização, abertura, remoção e barra de progresso do upload.
+- **Anexos por item**: fotos, vídeos e arquivos armazenados no Google Drive, com upload por seletor ou **drag and drop**, pré-visualização de fotos com navegação anterior/próxima (botões e setas do teclado), abertura, remoção e barra de progresso.
 - **Histórico de auditoria** de todas as ações, incluindo uploads e remoções de anexos, com autor, data e detalhes.
 - **Exportação do histórico em CSV**.
 - **Modo demonstração** no desenvolvimento local, usando `localStorage`.

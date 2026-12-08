@@ -1382,9 +1382,32 @@ button {
 
 /* Item attachments */
 .item-attachments {
+  position: relative;
   margin-block-start: 0.875rem;
   padding-block-start: 0.75rem;
   border-block-start: 1px solid #e8e8e8;
+}
+
+.item-attachments--dragging {
+  border-block-start-color: var(--app-blue);
+}
+
+.attachments-drop-overlay {
+  position: absolute;
+  z-index: 5;
+  inset: -0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--app-blue);
+  background: rgba(237, 245, 255, 0.96);
+  color: #0043ce;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  pointer-events: none;
+  text-align: center;
 }
 
 .attachments-head {
@@ -1572,6 +1595,61 @@ button {
   max-width: 100%;
   max-height: 65vh;
   margin-inline: auto;
+}
+
+.attachment-preview-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 12rem;
+  background: #f4f4f4;
+}
+
+.attachment-preview-nav {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid var(--app-border);
+  border-radius: 50%;
+  background: var(--app-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  transform: translateY(-50%);
+}
+
+.attachment-preview-nav .cds--btn {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+}
+
+.attachment-preview-nav--prev {
+  inset-inline-start: 0.75rem;
+}
+
+.attachment-preview-nav--next {
+  inset-inline-end: 0.75rem;
+}
+
+.attachment-preview-nav:disabled {
+  opacity: 0.45;
+}
+
+.attachment-preview-counter {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: 0.75rem;
+  inset-inline-start: 50%;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.75rem;
+  background: rgba(22, 22, 22, 0.82);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 
 .attachment-preview-video {
