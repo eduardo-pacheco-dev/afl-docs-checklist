@@ -68,9 +68,10 @@ function AttachmentThumb({ attachment }: { attachment: Attachment }) {
 
   if (attachment.kind === 'image' && !failed) {
     const src =
+      attachment.thumbnailDataUrl ||
       attachment.dataUrl ||
       (attachment.driveFileId
-        ? `https://drive.google.com/thumbnail?id=${attachment.driveFileId}&sz=w400`
+        ? `https://drive.google.com/thumbnail?id=${attachment.driveFileId}&sz=w160`
         : '');
     if (src) {
       return (
@@ -78,7 +79,10 @@ function AttachmentThumb({ attachment }: { attachment: Attachment }) {
           className="attachment-thumb"
           src={src}
           alt={attachment.fileName}
+          width={44}
+          height={44}
           loading="lazy"
+          decoding="async"
           onError={() => setFailed(true)}
         />
       );

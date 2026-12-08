@@ -11,6 +11,7 @@ import type {
   TemplateItem,
   UploadAttachmentInput,
 } from '../types';
+import { createImageThumbnail } from './image';
 
 const STORAGE_KEY = 'afl-docs-checklist:demo:v4';
 const DEFAULT_ACTOR = 'Equipe QA';
@@ -588,6 +589,11 @@ export const mockApi: ChecklistApi = {
         ? 'video'
         : 'file';
     const now = new Date().toISOString();
+    const dataUrl = `data:${mimeType};base64,${input.dataBase64}`;
+    const thumbnailDataUrl =
+      kind === 'image' && mimeType !== 'image/svg+xml'
+        ? await createImageThumbnail(dataUrl)
+        : undefined;
     const attachment = {
       id: uid(),
       fileName: input.fileName.trim(),
@@ -598,7 +604,8 @@ export const mockApi: ChecklistApi = {
       kind: kind as 'image' | 'video' | 'file',
       createdAt: now,
       uploadedBy: (input.actor || DEFAULT_ACTOR).trim(),
-      dataUrl: `data:${mimeType};base64,${input.dataBase64}`,
+      dataUrl,
+      thumbnailDataUrl,
     };
 
     item.attachments = [...(item.attachments || []), attachment];

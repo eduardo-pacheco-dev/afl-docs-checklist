@@ -161,7 +161,9 @@ Status de item: `pendente`, `aprovado` ou `reprovado`.
 
 - Ao criar um checklist, os itens são **copiados** do template. Editar ou excluir o template depois **não altera** checklists existentes.
 - Planilhas já existentes recebem automaticamente as colunas novas (`aflCode`, `oc`, `siteId`) na primeira requisição; os registros antigos ficam com esses campos vazios.
-- Anexos são armazenados no Google Drive, na pasta **AFL Docs Checklist - Anexos**, com uma subpasta por checklist nomeada como **AFL Code - OC - Site ID - Nome do template**. A planilha guarda apenas os metadados.
+- Anexos são armazenados no Google Drive, na pasta **AFL Docs Checklist - Anexos**, com uma subpasta por checklist nomeada como **AFL Code - OC - Site ID - Nome do template** e uma subpasta por item (`01 - Título do item`).
+- Anexos enviados antes dessa organização permanecem na pasta do checklist; novos uploads são gravados na subpasta do item. A planilha guarda apenas os metadados.
+- Fotos usam uma miniatura comprimida de até 160 px na listagem de anexos; a imagem original é carregada apenas no preview.
 - Cada arquivo pode ter no máximo **20 MB**. Fotos usam a miniatura do Drive, vídeos usam o player de pré-visualização do Drive e os demais arquivos abrem pelo link.
 - Os anexos são compartilhados por link com o domínio (quando disponível) ou como “qualquer pessoa com o link” em contas pessoais. Ajuste isso conforme a política de segurança da sua organização.
 - Excluir um checklist ou template remove os registros operacionais, mas **preserva o histórico**.

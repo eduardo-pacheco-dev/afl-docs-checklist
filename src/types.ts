@@ -33,6 +33,7 @@ export interface Attachment {
   createdAt: string;
   uploadedBy: string;
   dataUrl?: string;
+  thumbnailDataUrl?: string;
 }
 
 export interface ChecklistItem {

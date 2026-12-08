@@ -9,7 +9,7 @@
  * Depois crie uma nova versão da implantação do Web App.
  */
 
-var VERSION = '1.4.3';
+var VERSION = '1.4.4';
 
 var SHEETS = {
   templates: 'Templates',
@@ -1092,7 +1092,7 @@ function uploadAttachment(payload) {
   var now = nowIso();
   var folder;
   try {
-    folder = getChecklistAttachmentFolder(checklist);
+    folder = getItemAttachmentFolder(checklist, item);
   } catch (error) {
     throw driveAccessError(error);
   }
@@ -1247,6 +1247,18 @@ function getChecklistAttachmentFolder(checklist) {
   var folders = root.getFoldersByName(folderName);
   if (folders.hasNext()) return folders.next();
   return root.createFolder(folderName);
+}
+
+function getItemAttachmentFolder(checklist, item) {
+  var checklistFolder = getChecklistAttachmentFolder(checklist);
+  var index = toNumber(item.order, 0) + 1;
+  var prefix = index < 10 ? '0' + index : String(index);
+  var itemTitle = toText(item.title) || toText(item.id) || 'Item';
+  var folderName = sanitizeFileName(prefix + ' - ' + itemTitle).slice(0, 120) || 'Item';
+
+  var folders = checklistFolder.getFoldersByName(folderName);
+  if (folders.hasNext()) return folders.next();
+  return checklistFolder.createFolder(folderName);
 }
 
 function shareAttachment(file) {
