@@ -150,24 +150,6 @@ button {
 }
 
 .page-footer,
-.app-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  width: 100%;
-  max-width: var(--app-page-width);
-  margin: 2rem auto 0;
-  padding: 1.25rem 2rem 1.5rem;
-  border-block-start: 1px solid var(--app-border);
-  color: var(--app-muted-soft);
-  font-size: 0.75rem;
-}
-
-.app-footer-sep {
-  color: var(--app-border-strong);
-}
-
 .demo-banner {
   display: flex;
   gap: 0.75rem;
@@ -552,6 +534,12 @@ button {
 .checklist-card-title:focus-visible {
   outline: 2px solid var(--app-blue);
   outline-offset: 2px;
+}
+
+.checklist-card-client {
+  color: var(--app-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .checklist-card-ids {
@@ -1365,6 +1353,34 @@ button {
   color: var(--app-text);
   font-size: 0.875rem;
   line-height: 1.5;
+}
+
+.comment-box {
+  max-width: 46rem;
+  margin-block-start: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border-inline-start: 3px solid var(--app-blue);
+  background: #edf5ff;
+}
+
+.comment-box-title {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  margin-block-end: 0.25rem;
+  color: #0043ce;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.32px;
+  text-transform: uppercase;
+}
+
+.comment-box p {
+  margin: 0;
+  color: var(--app-text);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
 }
 
 .review-item-actions {
@@ -2407,10 +2423,6 @@ button {
   .export-panel-head .cds--btn {
     width: 100%;
     max-width: none;
-  }
-
-  .app-footer {
-    padding-inline: 1rem;
   }
 
   .app-error {

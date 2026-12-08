@@ -4,6 +4,7 @@ import type {
   ChecklistExport,
   ChecklistInput,
   ChecklistUpdateInput,
+  CommentInput,
   DeleteAttachmentInput,
   ExportPartResult,
   HistoryEntry,
@@ -112,6 +113,10 @@ const remoteApi: ChecklistApi = {
 
   async reviewItem(input: ReviewInput) {
     return call<Checklist>('reviewItem', { ...input });
+  },
+
+  async updateItemComment(input: CommentInput) {
+    return call<Checklist>('updateItemComment', { ...input });
   },
 
   async uploadAttachment(input: UploadAttachmentInput) {

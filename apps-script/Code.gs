@@ -9,7 +9,7 @@
  * Depois crie uma nova versão da implantação do Web App.
  */
 
-var VERSION = '1.7.2';
+var VERSION = '1.7.5';
 
 var SHEETS = {
   templates: 'Templates',
@@ -36,6 +36,7 @@ var HEADERS = {
     'templateId',
     'templateName',
     'title',
+    'client',
     'aflCode',
     'oc',
     'siteId',
@@ -57,6 +58,7 @@ var HEADERS = {
     'order',
     'status',
     'reason',
+    'comment',
     'reviewedBy',
     'reviewedAt',
   ],
@@ -236,6 +238,8 @@ function handleAction(payload) {
       return updateChecklist(payload);
     case 'reviewItem':
       return reviewItem(payload);
+    case 'updateItemComment':
+      return updateItemComment(payload);
     case 'uploadAttachment':
       return uploadAttachment(payload);
     case 'deleteAttachment':
@@ -673,6 +677,7 @@ function rowToChecklist(row) {
     templateId: toText(row.templateId),
     templateName: toText(row.templateName),
     title: toText(row.title),
+    client: toText(row.client),
     aflCode: toText(row.aflCode),
     oc: toText(row.oc),
     siteId: toText(row.siteId),
@@ -699,6 +704,7 @@ function rowToChecklistItem(row) {
     order: toNumber(row.order, 0),
     status: status,
     reason: toText(row.reason),
+    comment: toText(row.comment),
     reviewedBy: toText(row.reviewedBy),
     reviewedAt: toText(row.reviewedAt),
     attachments: [],
@@ -985,6 +991,7 @@ function createChecklist(payload) {
       templateId: template.id,
       templateName: template.name,
       title: title,
+      client: toText(payload.client),
       aflCode: toText(payload.aflCode),
       oc: toText(payload.oc),
       siteId: toText(payload.siteId),
@@ -1016,6 +1023,7 @@ function createChecklist(payload) {
     logHistory(actor, 'checklist.created', 'checklist', id, title, {
       templateName: template.name,
       itemCount: template.items.length,
+      client: toText(payload.client),
       aflCode: toText(payload.aflCode),
       oc: toText(payload.oc),
       siteId: toText(payload.siteId),
@@ -1036,6 +1044,7 @@ function updateChecklist(payload) {
 
     updateRecord(SHEETS.checklists, id, {
       title: title,
+      client: toText(payload.client),
       aflCode: toText(payload.aflCode),
       oc: toText(payload.oc),
       siteId: toText(payload.siteId),
@@ -1046,6 +1055,7 @@ function updateChecklist(payload) {
 
     logHistory(actorName(payload.actor), 'checklist.updated', 'checklist', id, title, {
       assignee: toText(payload.assignee),
+      client: toText(payload.client),
       aflCode: toText(payload.aflCode),
       oc: toText(payload.oc),
       siteId: toText(payload.siteId),
@@ -1102,16 +1112,48 @@ function reviewItem(payload) {
   });
 }
 
+function updateItemComment(payload) {
+  return withLock(function () {
+    var checklistId = toText(payload.checklistId);
+    var itemId = toText(payload.itemId);
+    var comment = toText(payload.comment);
+    var actor = actorName(payload.actor);
+
+    var checklist = getChecklistById(checklistId);
+    if (!checklist) throw new Error('Checklist não encontrado.');
+
+    var item = checklist.items.filter(function (entry) {
+      return entry.id === itemId;
+    })[0];
+    if (!item) throw new Error('Item não encontrado.');
+
+    var now = nowIso();
+    updateRecord(SHEETS.checklistItems, itemId, { comment: comment });
+    updateRecord(SHEETS.checklists, checklistId, { updatedAt: now });
+
+    logHistory(actor, 'checklist.item_commented', 'checklist', checklistId, checklist.title, {
+      itemTitle: item.title,
+      section: item.section,
+      comment: comment,
+    });
+
+    return getChecklistById(checklistId);
+  });
+}
+
 function uploadAttachment(payload) {
   var checklistId = toText(payload.checklistId);
   var itemId = toText(payload.itemId);
   var checklist = getChecklistById(checklistId);
   if (!checklist) throw new Error('Checklist não encontrado.');
 
-  var item = checklist.items.filter(function (entry) {
-    return entry.id === itemId;
-  })[0];
-  if (!item) throw new Error('Item não encontrado.');
+  var item = null;
+  if (itemId) {
+    item = checklist.items.filter(function (entry) {
+      return entry.id === itemId;
+    })[0];
+    if (!item) throw new Error('Item não encontrado.');
+  }
 
   var base64 = String(payload.dataBase64 || '');
   var commaIndex = base64.indexOf(',');
@@ -1269,7 +1311,7 @@ function exportChecklist(payload) {
   var totalBytes = 0;
   var usedNames = {};
   var csvLines = [
-    ['Seção', 'Item', 'Status', 'Obrigatório', 'Avaliado por', 'Avaliado em', 'Motivo', 'Anexos']
+    ['Seção', 'Item', 'Status', 'Obrigatório', 'Avaliado por', 'Avaliado em', 'Motivo', 'Comentário', 'Anexos']
       .map(csvCell)
       .join(';'),
   ];
@@ -1328,6 +1370,7 @@ function exportChecklist(payload) {
         item.reviewedBy,
         exportDate(item.reviewedAt),
         item.reason,
+        item.comment,
         (item.attachments || []).map(function (attachment) {
           return attachment.fileName;
         }).join(' | '),
@@ -1343,6 +1386,7 @@ function exportChecklist(payload) {
       required: item.required,
       status: item.status,
       reason: item.reason,
+      comment: item.comment,
       reviewedBy: item.reviewedBy,
       reviewedAt: item.reviewedAt,
       attachments: (item.attachments || []).map(function (attachment) {
@@ -1420,6 +1464,7 @@ function exportChecklist(payload) {
       checklist: {
         id: checklist.id,
         title: checklist.title,
+        client: checklist.client,
         aflCode: checklist.aflCode,
         oc: checklist.oc,
         siteId: checklist.siteId,
@@ -1450,6 +1495,7 @@ function exportChecklist(payload) {
   var pageSummary = {
     checklist: {
       title: checklist.title,
+      client: checklist.client,
       aflCode: checklist.aflCode,
       oc: checklist.oc,
       siteId: checklist.siteId,
@@ -1465,6 +1511,7 @@ function exportChecklist(payload) {
         status: item.status,
         required: item.required,
         reason: item.reason,
+        comment: item.comment,
         reviewedBy: item.reviewedBy,
         reviewedAt: item.reviewedAt,
         attachmentCount: (item.attachments || []).length,

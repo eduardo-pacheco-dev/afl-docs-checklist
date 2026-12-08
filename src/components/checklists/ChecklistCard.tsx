@@ -30,6 +30,10 @@ export function ChecklistCard({ checklist, onOpen, onDelete, compact = false }: 
         {checklist.title}
       </button>
 
+      {checklist.client && (
+        <span className="checklist-card-client">Cliente · {checklist.client}</span>
+      )}
+
       <div className="checklist-card-ids">
         <span>
           <span className="identifier-label">AFL Code</span>

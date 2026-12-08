@@ -99,6 +99,7 @@ export function ChecklistsPage() {
   const [newOpen, setNewOpen] = useState(false);
   const [template, setTemplate] = useState<Template | null>(null);
   const [title, setTitle] = useState('');
+  const [client, setClient] = useState('');
   const [aflCode, setAflCode] = useState('');
   const [oc, setOc] = useState('');
   const [siteId, setSiteId] = useState('');
@@ -129,7 +130,7 @@ export function ChecklistsPage() {
           : checklist.status === statusFilter);
       const matchesSearch =
         !term ||
-        [checklist.title, checklist.assignee, checklist.templateName, checklist.aflCode, checklist.oc, checklist.siteId].some((value) =>
+        [checklist.title, checklist.assignee, checklist.templateName, checklist.client, checklist.aflCode, checklist.oc, checklist.siteId].some((value) =>
           value.toLocaleLowerCase('pt-BR').includes(term),
         );
       return matchesStatus && matchesSearch;
@@ -200,6 +201,7 @@ export function ChecklistsPage() {
     const first = templates[0] ?? null;
     setTemplate(first);
     setTitle('');
+    setClient('');
     setAflCode('');
     setOc('');
     setSiteId('');
@@ -232,6 +234,7 @@ export function ChecklistsPage() {
       const created = await createChecklist({
         templateId: template.id,
         title,
+        client,
         aflCode,
         oc,
         siteId,
@@ -344,7 +347,7 @@ export function ChecklistsPage() {
             <Search
               size="lg"
               labelText="Buscar checklists"
-              placeholder="Buscar por título, AFL Code, OC, Site ID ou responsável"
+              placeholder="Buscar por título, cliente, AFL Code, OC, Site ID ou responsável"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               className="toolbar-search"
@@ -482,6 +485,14 @@ export function ChecklistsPage() {
             value={title}
             maxLength={160}
             onChange={(event) => setTitle(event.target.value)}
+          />
+          <TextInput
+            id="checklist-client"
+            labelText="Cliente"
+            placeholder="Ex.: Cliente Aurora"
+            value={client}
+            maxLength={120}
+            onChange={(event) => setClient(event.target.value)}
           />
           <div className="form-grid-three">
             <TextInput

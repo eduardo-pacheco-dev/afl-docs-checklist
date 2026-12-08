@@ -57,6 +57,7 @@ export function ChecklistTable({ checklists, sort, onSort, onOpen, onDelete }: C
             >
               Checklist
             </TableHeader>
+            <TableHeader>Cliente</TableHeader>
             <TableHeader
               isSortable
               isSortHeader={sort.column === 'aflCode'}
@@ -113,6 +114,11 @@ export function ChecklistTable({ checklists, sort, onSort, onOpen, onDelete }: C
                     </button>
                     <span className="cell-subtitle">{checklist.templateName}</span>
                   </div>
+                </TableCell>
+                <TableCell>
+                  <span className={checklist.client ? '' : 'cell-muted'}>
+                    {checklist.client || '—'}
+                  </span>
                 </TableCell>
                 <TableCell>
                   <div className="identifier-cell">

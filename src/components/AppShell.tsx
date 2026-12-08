@@ -164,18 +164,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             {children}
           </>
         )}
-
-        <footer className="app-footer">
-          <span>AFL Docs Checklist</span>
-          <span className="app-footer-sep" aria-hidden>
-            ·
-          </span>
-          <span>Carbon Design System</span>
-          <span className="app-footer-sep" aria-hidden>
-            ·
-          </span>
-          <span>{demoMode ? 'Persistência local' : 'Dados no Google Sheets'}</span>
-        </footer>
       </main>
 
       <Modal

@@ -13,6 +13,7 @@ import type {
   ChecklistExport,
   ChecklistInput,
   ChecklistUpdateInput,
+  CommentInput,
   DeleteAttachmentInput,
   HistoryEntry,
   ReviewInput,
@@ -37,6 +38,7 @@ interface DataContextValue {
   createChecklist: (input: ChecklistInput) => Promise<Checklist>;
   updateChecklist: (input: ChecklistUpdateInput) => Promise<Checklist>;
   reviewItem: (input: ReviewInput) => Promise<Checklist>;
+  updateItemComment: (input: CommentInput) => Promise<Checklist>;
   uploadAttachment: (input: UploadAttachmentInput) => Promise<Checklist>;
   deleteAttachment: (input: DeleteAttachmentInput) => Promise<Checklist>;
   exportChecklist: (id: string) => Promise<ChecklistExport>;
@@ -154,6 +156,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [actor, refreshHistory],
   );
 
+  const updateItemComment = useCallback(
+    async (input: CommentInput) => {
+      const updated = await api.updateItemComment({ ...input, actor });
+      setChecklists((current) => sortChecklists(current.map((item) => (item.id === updated.id ? updated : item))));
+      await refreshHistory();
+      return updated;
+    },
+    [actor, refreshHistory],
+  );
+
   const uploadAttachment = useCallback(
     async (input: UploadAttachmentInput) => {
       const updated = await api.uploadAttachment({ ...input, actor });
@@ -231,6 +243,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createChecklist,
       updateChecklist,
       reviewItem,
+      updateItemComment,
       uploadAttachment,
       deleteAttachment,
       exportChecklist,
@@ -254,6 +267,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createChecklist,
       updateChecklist,
       reviewItem,
+      updateItemComment,
       uploadAttachment,
       deleteAttachment,
       exportChecklist,

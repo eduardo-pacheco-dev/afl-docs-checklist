@@ -89,8 +89,17 @@ function describe(entry: HistoryEntry): string {
       }
       return `${itemTitle}${section} aprovado.`;
     }
+    case 'checklist.item_commented': {
+      const itemTitle = String(details.itemTitle || 'Item');
+      const section = details.section ? ` (${String(details.section)})` : '';
+      const comment = String(details.comment || '').trim();
+      return comment
+        ? `${itemTitle}${section} comentado: ${comment}`
+        : `${itemTitle}${section}: comentário removido.`;
+    }
     case 'checklist.created': {
       const identification = [
+        details.client ? `Cliente: ${String(details.client)}` : '',
         details.aflCode ? `AFL Code: ${String(details.aflCode)}` : '',
         details.oc ? `OC: ${String(details.oc)}` : '',
         details.siteId ? `Site ID: ${String(details.siteId)}` : '',
@@ -103,6 +112,7 @@ function describe(entry: HistoryEntry): string {
     }
     case 'checklist.updated': {
       const identification = [
+        details.client ? `Cliente: ${String(details.client)}` : '',
         details.aflCode ? `AFL Code: ${String(details.aflCode)}` : '',
         details.oc ? `OC: ${String(details.oc)}` : '',
         details.siteId ? `Site ID: ${String(details.siteId)}` : '',

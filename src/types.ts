@@ -46,6 +46,7 @@ export interface ChecklistItem {
   order: number;
   status: ReviewStatus;
   reason: string;
+  comment: string;
   reviewedBy: string;
   reviewedAt: string;
   attachments: Attachment[];
@@ -56,6 +57,7 @@ export interface Checklist {
   templateId: string;
   templateName: string;
   title: string;
+  client: string;
   aflCode: string;
   oc: string;
   siteId: string;
@@ -101,6 +103,7 @@ export interface TemplateInput {
 export interface ChecklistInput {
   templateId: string;
   title: string;
+  client?: string;
   aflCode?: string;
   oc?: string;
   siteId?: string;
@@ -112,6 +115,7 @@ export interface ChecklistInput {
 export interface ChecklistUpdateInput {
   id: string;
   title: string;
+  client?: string;
   aflCode?: string;
   oc?: string;
   siteId?: string;
@@ -125,6 +129,13 @@ export interface ReviewInput {
   itemId: string;
   status: Exclude<ReviewStatus, 'pendente'>;
   reason?: string;
+  actor?: string;
+}
+
+export interface CommentInput {
+  checklistId: string;
+  itemId: string;
+  comment: string;
   actor?: string;
 }
 
@@ -167,6 +178,7 @@ export interface ChecklistExport {
 
 export interface ExportChecklistSummary {
   title: string;
+  client: string;
   aflCode: string;
   oc: string;
   siteId: string;
@@ -185,6 +197,7 @@ export interface ExportItemSummary {
   reviewedBy: string;
   reviewedAt: string;
   attachmentCount: number;
+  comment: string;
 }
 
 export interface PublicExport {
@@ -221,6 +234,7 @@ export interface ChecklistApi {
   createChecklist(input: ChecklistInput): Promise<Checklist>;
   updateChecklist(input: ChecklistUpdateInput): Promise<Checklist>;
   reviewItem(input: ReviewInput): Promise<Checklist>;
+  updateItemComment(input: CommentInput): Promise<Checklist>;
   uploadAttachment(input: UploadAttachmentInput): Promise<Checklist>;
   deleteAttachment(input: DeleteAttachmentInput): Promise<Checklist>;
   exportChecklist(id: string, actor?: string): Promise<ChecklistExport>;

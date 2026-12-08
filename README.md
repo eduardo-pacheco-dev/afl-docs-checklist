@@ -8,7 +8,7 @@ Aplicação de checklists com templates reutilizáveis, aprovação/reprovação
 
 - **Templates de checklist** com nome, categoria, descrição, seções e itens (obrigatórios ou não).
 - **Checklists gerados a partir de templates**, com cópia independente dos itens, edição de título, responsável e observações.
-- **Identificação operacional** do checklist com **AFL Code**, **OC** e **Site ID**, exibida na listagem e no detalhe.
+- **Identificação operacional** do checklist com **Cliente**, **AFL Code**, **OC** e **Site ID**, exibida na listagem e no detalhe.
 - **Três modos de visualização**: tabela, cartões e quadro Kanban, com preferência salva no navegador.
 - **Filtros e classificação**: por status, com reprovações, busca textual e classificação por título, AFL Code, progresso, status ou atualização.
 - **Tabela paginada** com 10, 15, 25 ou 50 checklists por página e cabeçalhos ordenáveis.
@@ -150,7 +150,7 @@ Sem essas variáveis, o Vite local usa o modo demonstração.
 | --- | --- |
 | `Templates` | `id`, `name`, `description`, `category`, `createdAt`, `updatedAt` |
 | `TemplateItems` | `id`, `templateId`, `section`, `title`, `description`, `required`, `order` |
-| `Checklists` | `id`, `templateId`, `templateName`, `title`, `aflCode`, `oc`, `siteId`, `assignee`, `notes`, `status`, `createdAt`, `updatedAt`, `completedAt` |
+| `Checklists` | `id`, `templateId`, `templateName`, `title`, `client`, `aflCode`, `oc`, `siteId`, `assignee`, `notes`, `status`, `createdAt`, `updatedAt`, `completedAt` |
 | `ChecklistItems` | `id`, `checklistId`, `templateItemId`, `section`, `title`, `description`, `required`, `order`, `status`, `reason`, `reviewedBy`, `reviewedAt` |
 | `Attachments` | `id`, `checklistId`, `itemId` (vazio para anexos gerais), `fileName`, `mimeType`, `size`, `driveFileId`, `driveUrl`, `kind`, `createdAt`, `uploadedBy` |
 | `Exports` | `token`, `checklistId`, `checklistTitle`, `fileName`, `driveFileId`, `driveUrl`, `downloadUrl`, `size`, `attachmentCount`, `itemCount`, `createdAt`, `summary` (JSON), `mode`, `partCount`, `parts` (JSON), `manifestFileId`, `exportFolderId` |
@@ -193,9 +193,10 @@ As mesmas ações são usadas internamente pelo `google.script.run` e ficam disp
 | `deleteTemplate` | `id` |
 | `listChecklists` | — |
 | `getChecklist` | `id` |
-| `createChecklist` | `templateId`, `title`, `aflCode`, `oc`, `siteId`, `assignee`, `notes` |
-| `updateChecklist` | `id`, `title`, `aflCode`, `oc`, `siteId`, `assignee`, `notes` |
+| `createChecklist` | `templateId`, `title`, `client`, `aflCode`, `oc`, `siteId`, `assignee`, `notes` |
+| `updateChecklist` | `id`, `title`, `client`, `aflCode`, `oc`, `siteId`, `assignee`, `notes` |
 | `reviewItem` | `checklistId`, `itemId`, `status`, `reason?` |
+| `updateItemComment` | `checklistId`, `itemId`, `comment` |
 | `uploadAttachment` | `checklistId`, `itemId`, `fileName`, `mimeType`, `size`, `dataBase64` |
 | `deleteAttachment` | `checklistId`, `itemId`, `attachmentId` |
 | `exportChecklist` | `id` |

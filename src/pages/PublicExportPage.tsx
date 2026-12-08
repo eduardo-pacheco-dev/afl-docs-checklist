@@ -113,6 +113,7 @@ export function PublicExportPage() {
         </p>
 
         <div className="public-export-tags">
+          {data.checklist.client && <Tag type="outline">Cliente: {data.checklist.client}</Tag>}
           <Tag type="cool-gray">AFL Code: {data.checklist.aflCode || '—'}</Tag>
           <Tag type="cool-gray">OC: {data.checklist.oc || '—'}</Tag>
           <Tag type="cool-gray">Site ID: {data.checklist.siteId || '—'}</Tag>

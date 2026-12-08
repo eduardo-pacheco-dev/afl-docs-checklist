@@ -12,6 +12,7 @@ import {
 } from '@carbon/react';
 import {
   ArrowLeft,
+  Chat,
   Checkmark,
   Close,
   Copy,
@@ -53,6 +54,7 @@ export function ChecklistDetailPage() {
     getChecklist,
     updateChecklist,
     reviewItem,
+    updateItemComment,
     completeChecklist,
     reopenChecklist,
     deleteChecklist,
@@ -63,6 +65,9 @@ export function ChecklistDetailPage() {
 
   const [rejectTarget, setRejectTarget] = useState<ChecklistItem | null>(null);
   const [reason, setReason] = useState('');
+  const [commentTarget, setCommentTarget] = useState<ChecklistItem | null>(null);
+  const [comment, setComment] = useState('');
+  const [commenting, setCommenting] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [completeOpen, setCompleteOpen] = useState(false);
@@ -73,6 +78,7 @@ export function ChecklistDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState('');
+  const [editClient, setEditClient] = useState('');
   const [editAflCode, setEditAflCode] = useState('');
   const [editOc, setEditOc] = useState('');
   const [editSiteId, setEditSiteId] = useState('');
@@ -137,8 +143,41 @@ export function ChecklistDetailPage() {
     setReason(item.reason || '');
   };
 
+  const openComment = (item: ChecklistItem) => {
+    setCommentTarget(item);
+    setComment(item.comment || '');
+    setActionError(null);
+  };
+
+  const saveComment = async () => {
+    if (!commentTarget) return;
+    setCommenting(true);
+    setActionError(null);
+    try {
+      await updateItemComment({
+        checklistId: checklist.id,
+        itemId: commentTarget.id,
+        comment,
+      });
+      notify(
+        'success',
+        comment.trim() ? 'Comentário salvo' : 'Comentário removido',
+        commentTarget.title,
+      );
+      setCommentTarget(null);
+      setComment('');
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : 'Não foi possível salvar o comentário.';
+      setActionError(message);
+      notify('error', 'Falha ao salvar comentário', message);
+    } finally {
+      setCommenting(false);
+    }
+  };
+
   const openEdit = () => {
     setEditTitle(checklist.title);
+    setEditClient(checklist.client);
     setEditAflCode(checklist.aflCode);
     setEditOc(checklist.oc);
     setEditSiteId(checklist.siteId);
@@ -156,6 +195,7 @@ export function ChecklistDetailPage() {
       await updateChecklist({
         id: checklist.id,
         title: editTitle,
+        client: editClient,
         aflCode: editAflCode,
         oc: editOc,
         siteId: editSiteId,
@@ -368,6 +408,10 @@ export function ChecklistDetailPage() {
 
       <dl className="detail-meta">
         <div>
+          <dt>Cliente</dt>
+          <dd>{checklist.client || 'Não informado'}</dd>
+        </div>
+        <div>
           <dt>AFL Code</dt>
           <dd>{checklist.aflCode || 'Não informado'}</dd>
         </div>
@@ -549,6 +593,16 @@ export function ChecklistDetailPage() {
                           </div>
                         )}
 
+                        {item.comment && (
+                          <div className="comment-box">
+                            <div className="comment-box-title">
+                              <Chat size={16} />
+                              Comentário
+                            </div>
+                            <p>{item.comment}</p>
+                          </div>
+                        )}
+
                         <ChecklistAttachments
                           checklistId={checklist.id}
                           itemId={item.id}
@@ -576,6 +630,29 @@ export function ChecklistDetailPage() {
                             onClick={() => openReject(item)}
                           >
                             {item.status === 'reprovado' ? 'Editar motivo' : 'Reprovar'}
+                          </Button>
+                          <Button
+                            kind="ghost"
+                            size="sm"
+                            renderIcon={Chat}
+                            disabled={busy}
+                            onClick={() => openComment(item)}
+                          >
+                            {item.comment ? 'Editar comentário' : 'Comentar'}
+                          </Button>
+                        </div>
+                      )}
+
+                      {isComplete && (
+                        <div className="review-item-actions">
+                          <Button
+                            kind="ghost"
+                            size="sm"
+                            renderIcon={Chat}
+                            disabled={busy}
+                            onClick={() => openComment(item)}
+                          >
+                            {item.comment ? 'Editar comentário' : 'Comentar'}
                           </Button>
                         </div>
                       )}
@@ -627,6 +704,13 @@ export function ChecklistDetailPage() {
             value={editTitle}
             maxLength={160}
             onChange={(event) => setEditTitle(event.target.value)}
+          />
+          <TextInput
+            id="edit-checklist-client"
+            labelText="Cliente"
+            value={editClient}
+            maxLength={120}
+            onChange={(event) => setEditClient(event.target.value)}
           />
           <div className="form-grid-three">
             <TextInput
@@ -701,6 +785,37 @@ export function ChecklistDetailPage() {
           onChange={(event) => setReason(event.target.value)}
         />
         <p className="char-count">{reason.length}/800</p>
+      </Modal>
+
+      <Modal
+        open={Boolean(commentTarget)}
+        modalHeading="Comentário do item"
+        modalLabel={commentTarget?.section}
+        primaryButtonText={commenting ? 'Salvando…' : 'Salvar comentário'}
+        secondaryButtonText="Cancelar"
+        primaryButtonDisabled={commenting}
+        onRequestSubmit={() => void saveComment()}
+        onRequestClose={() => {
+          if (!commenting) {
+            setCommentTarget(null);
+            setComment('');
+          }
+        }}
+      >
+        <p className="modal-copy">
+          <strong>{commentTarget?.title}</strong>
+          <br />O comentário fica visível no item e é registrado no histórico. Deixe em branco para remover.
+        </p>
+        <TextArea
+          id="item-comment"
+          labelText="Comentário"
+          placeholder="Adicione uma observação para este item."
+          value={comment}
+          rows={4}
+          maxLength={1000}
+          onChange={(event) => setComment(event.target.value)}
+        />
+        <p className="char-count">{comment.length}/1000</p>
       </Modal>
 
       <ConfirmModal

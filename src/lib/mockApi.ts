@@ -5,6 +5,7 @@ import type {
   ChecklistExport,
   ChecklistInput,
   ChecklistUpdateInput,
+  CommentInput,
   DeleteAttachmentInput,
   ExportPartResult,
   HistoryEntry,
@@ -206,6 +207,7 @@ function seedData(): DemoData {
     ...item,
     status: 'pendente' as const,
     reason: '',
+    comment: '',
     reviewedBy: '',
     reviewedAt: '',
     attachments: [],
@@ -216,6 +218,7 @@ function seedData(): DemoData {
     templateId: 'tpl-release',
     templateName: 'Homologação de release',
     title: 'Release 2026.12 - Homologação',
+    client: 'Cliente Aurora',
     aflCode: 'AFL-REL-2026-12',
     oc: 'OC-118',
     siteId: 'SITE-SP-01',
@@ -525,6 +528,7 @@ export const mockApi: ChecklistApi = {
       templateId: template.id,
       templateName: template.name,
       title: input.title.trim(),
+      client: (input.client || '').trim(),
       aflCode: (input.aflCode || '').trim(),
       oc: (input.oc || '').trim(),
       siteId: (input.siteId || '').trim(),
@@ -545,6 +549,7 @@ export const mockApi: ChecklistApi = {
         order: item.order,
         status: 'pendente',
         reason: '',
+        comment: '',
         reviewedBy: '',
         reviewedAt: '',
         attachments: [],
@@ -578,6 +583,7 @@ export const mockApi: ChecklistApi = {
     if (!input.title.trim()) throw new Error('Informe o título do checklist.');
 
     checklist.title = input.title.trim();
+    checklist.client = (input.client || '').trim();
     checklist.aflCode = (input.aflCode || '').trim();
     checklist.oc = (input.oc || '').trim();
     checklist.siteId = (input.siteId || '').trim();
@@ -593,6 +599,7 @@ export const mockApi: ChecklistApi = {
       entityName: checklist.title,
       details: {
         assignee: checklist.assignee,
+        client: checklist.client,
         aflCode: checklist.aflCode,
         oc: checklist.oc,
         siteId: checklist.siteId,
@@ -635,6 +642,32 @@ export const mockApi: ChecklistApi = {
       },
     });
 
+    persist(data);
+    return clone(checklist);
+  },
+
+  async updateItemComment(input: CommentInput) {
+    await wait();
+    const data = load();
+    const checklist = data.checklists.find((item) => item.id === input.checklistId);
+    if (!checklist) throw new Error('Checklist não encontrado.');
+    const item = checklist.items.find((entry) => entry.id === input.itemId);
+    if (!item) throw new Error('Item não encontrado.');
+
+    item.comment = input.comment.trim();
+    checklist.updatedAt = new Date().toISOString();
+    history(data, {
+      actor: input.actor || DEFAULT_ACTOR,
+      action: 'checklist.item_commented',
+      entityType: 'checklist',
+      entityId: checklist.id,
+      entityName: checklist.title,
+      details: {
+        itemTitle: item.title,
+        section: item.section,
+        comment: item.comment,
+      },
+    });
     persist(data);
     return clone(checklist);
   },
@@ -753,7 +786,7 @@ export const mockApi: ChecklistApi = {
 
     const files: Record<string, Uint8Array> = {};
     const csvLines = [
-      ['Seção', 'Item', 'Status', 'Obrigatório', 'Avaliado por', 'Avaliado em', 'Motivo', 'Anexos']
+      ['Seção', 'Item', 'Status', 'Obrigatório', 'Avaliado por', 'Avaliado em', 'Motivo', 'Comentário', 'Anexos']
         .map(csvCell)
         .join(';'),
     ];
@@ -801,6 +834,7 @@ export const mockApi: ChecklistApi = {
           item.reviewedBy,
           exportDateLabel(item.reviewedAt),
           item.reason,
+          item.comment || '',
           attachmentNames.join(' | '),
         ]
           .map(csvCell)
@@ -814,6 +848,7 @@ export const mockApi: ChecklistApi = {
         required: item.required,
         status: item.status,
         reason: item.reason,
+        comment: item.comment || '',
         reviewedBy: item.reviewedBy,
         reviewedAt: item.reviewedAt,
         attachments: (item.attachments || []).map((attachment) => ({
@@ -865,6 +900,7 @@ export const mockApi: ChecklistApi = {
           checklist: {
             id: checklist.id,
             title: checklist.title,
+            client: checklist.client,
             aflCode: checklist.aflCode,
             oc: checklist.oc,
             siteId: checklist.siteId,
@@ -913,6 +949,7 @@ export const mockApi: ChecklistApi = {
       itemCount: checklist.items.length,
       checklist: {
         title: checklist.title,
+        client: checklist.client,
         aflCode: checklist.aflCode,
         oc: checklist.oc,
         siteId: checklist.siteId,
@@ -927,6 +964,7 @@ export const mockApi: ChecklistApi = {
         status: item.status,
         required: item.required,
         reason: item.reason,
+        comment: item.comment || '',
         reviewedBy: item.reviewedBy,
         reviewedAt: item.reviewedAt,
         attachmentCount: (item.attachments || []).length,
